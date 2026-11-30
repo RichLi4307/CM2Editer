@@ -136,6 +136,73 @@ pub const CONDITION_TYPES: &[&str] = &[
     "IsDayTime", "NPCArea",
 ];
 
+/// Text 文本对齐方式（Text.SetAlignment / Text.Add）
+pub const TEXT_ALIGNMENTS: &[&str] = &[
+    "TopLeft",
+    "Top",
+    "TopRight",
+    "Right",
+    "BottomRight",
+    "Bottom",
+    "BottomLeft",
+    "Left",
+    "Center",
+];
+
+/// MessengerChat 消息方向（MessengerChat.Add）
+pub const CHAT_ORIENTATIONS: &[&str] = &["Left", "Right"];
+
+/// NPC 外观大类（CreateNPC）
+pub const NPC_AVATAR_TYPES: &[&str] = &[
+    "NewFemale",
+    "NewMale",
+    "PreviousFemale",
+    "PreviousMale",
+    "NewOba",
+    "NewOji",
+];
+
+/// NPC 动作动画名（NPC.PlayAction）
+pub const NPC_ACTIONS: &[&str] = &[
+    "NoAction",
+    "None",
+    "HandOver",
+    "BuyMachine",
+    "ConbiniCrouch",
+    "ConbiniRegiScan",
+    "ConbiniStand",
+    "ConbiniTakeGoods",
+    "FoundStranger",
+    "HandWash",
+    "Worry",
+    "MalePeeing",
+];
+
+/// 按 `enum_id` 查找对应的官方枚举值切片（供 `ApiCatalog` 与 M2 前端使用）
+#[must_use]
+pub fn enum_values(enum_id: &str) -> Option<&'static [&'static str]> {
+    match enum_id {
+        "stage_types" => Some(STAGE_TYPES),
+        "actions" => Some(ACTIONS),
+        "skills" => Some(SKILLS),
+        "items" => Some(ITEMS),
+        "drop_item_types" => Some(DROP_ITEM_TYPES),
+        "adult_toys" => Some(ADULT_TOYS),
+        "handcuffs_types" => Some(HANDCUFFS_TYPES),
+        "vibrator_strengths" => Some(VIBRATOR_STRENGTHS),
+        "piston_strengths" => Some(PISTON_STRENGTHS),
+        "sex_positions" => Some(SEX_POSITIONS),
+        "graphics_options" => Some(GRAPHICS_OPTIONS),
+        "sound_effects" => Some(SOUND_EFFECTS),
+        "condition_types" => Some(CONDITION_TYPES),
+        "text_alignments" => Some(TEXT_ALIGNMENTS),
+        "chat_orientations" => Some(CHAT_ORIENTATIONS),
+        "npc_avatar_types" => Some(NPC_AVATAR_TYPES),
+        "npc_actions" => Some(NPC_ACTIONS),
+        _ => None,
+    }
+}
+
 /// 将字符串切片转换为 `Vec<String>`。
 #[must_use]
 pub fn to_strings(values: &[&str]) -> Vec<String> {
@@ -174,5 +241,14 @@ mod tests {
     fn test_first_or_empty() {
         assert_eq!(first_or_empty(&["A", "B"]), "A");
         assert_eq!(first_or_empty(&[]), "");
+    }
+
+    #[test]
+    fn test_enum_values_lookup_covers_new_tables() {
+        assert_eq!(enum_values("text_alignments"), Some(TEXT_ALIGNMENTS));
+        assert_eq!(enum_values("chat_orientations"), Some(CHAT_ORIENTATIONS));
+        assert_eq!(enum_values("npc_avatar_types"), Some(NPC_AVATAR_TYPES));
+        assert_eq!(enum_values("npc_actions"), Some(NPC_ACTIONS));
+        assert_eq!(enum_values("unknown_enum"), None);
     }
 }

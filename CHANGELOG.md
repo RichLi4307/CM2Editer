@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1 Step 2 `ApiCatalog` 红队审计 P0/P1/P2 修复）
+
+- **P0-1 反序列化索引不变量（`src/api/catalog/types.rs`）**：通过 `#[serde(from = "ApiCatalogWire")]` 让 `ApiCatalog` 反序列化时自动调用 `Self::from_entries` 重建 `index_by_id`，确保 `serde_json::from_str::<ApiCatalog>` 无需额外调用 `rebuild_index()` 即可直接 `get(id)`；并在 `ApiEntry::params` 文档注释中锁定顺序发射契约。
+- **P0-2 枚举注册表闭环（`src/api/enums.rs`）**：补齐 `TEXT_ALIGNMENTS`、`CHAT_ORIENTATIONS`、`NPC_AVATAR_TYPES`、`NPC_ACTIONS` 4 个官方枚举表，并新增 `enum_values(enum_id)` 统一查表函数（覆盖全部 17 张枚举表）。
+- **P1/P2 签名与类型闭环（`src/api/catalog/{global,game,objects,mod}.rs`）**：
+  - 全库所有 `List` 输出端口（含 9 个全局状态、`GetMods`/`GetModVersion`/`Range`/`GetEvent`/`GetFiles`/`GetRandomPosition`/`GetAllWaypoints`/`GetSnapshotData`/`GetAllSnapshots`/`List.Keys`/`Gallery.GetSelection`/`NPC.GetPosition`）统一标为 `ApiParamType::List` + `object_type: Some("List")`；
+  - 为 `CreateThread`、`Thread.Goto`、`CreateListener*`、`CreateEventListener*` 6 个并发原语补充 `VariadicPositional` 匿名位置参数；
+  - 补充 `CallFunction(FunctionReference)` / `CallMethod(MethodReference)`、`CreateZone(List)` 及 5 个服装/玩具 `*_list` 重载；
+  - 补全 `CreateArea.compass`（默认 `true`）与 `GetAllSnapshots.deleted/hidden`（默认 `false`）的 `default` + `omit_if_default`；
+  - 收窄 `catalog` 内部子模块可见性，修正 `docs/TODO_M1_graph_kernel.md` 中 `GetSettings` 笔误为 `_settings`；新增 `enum_id` 闭环、`object_type` 闭环与参数不变量等守卫测试（`cargo test` 228 lib + 9 integration 全部通过，`cargo clippy --lib` 0 warnings）。
+
 ### 新增（v3 M1 Step 2：单一声明式 ApiCatalog）
 
 - **声明式官方 API 目录骨架（`src/api/catalog/{mod,types}.rs`）**：增量挂载至 `src/api/mod.rs`（保留旧 `definitions.rs` / `method_registry.rs` 暂不破坏现有编译）；定义强类型 `ApiDefaultValue`（`#[serde(tag = "kind", content = "value")]`）、`ApiParamType`、`ArgStyle`（`Positional`/`Named`/`VariadicPositional`/`ExpandedNamedMap`）、`ApiEntryKind`、`ApiParamSpec`、`ApiPortSpec`（携带 `object_type` 供 M2 前端按类型自动过滤方法）与 `ApiCatalog`（支持 `OnceLock` 全局单例、按 ID/code_name/对象类型索引及反序列化索引重建）。

@@ -22,9 +22,10 @@ fn global_states() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalState,
             scene_category: "globals".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_value",
                 ApiParamType::List,
+                "List",
                 "只读玩家状态快照 List（每帧前自动更新）",
             )],
             is_flow: false,
@@ -78,9 +79,10 @@ fn global_states() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalState,
             scene_category: "globals".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_value",
                 ApiParamType::List,
+                "List",
                 "随游戏存档持久化的 List（不可存放非 List 对象）",
             )],
             is_flow: false,
@@ -92,9 +94,10 @@ fn global_states() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalState,
             scene_category: "globals".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_value",
                 ApiParamType::List,
+                "List",
                 "meta.json 设置菜单当前配置值列表",
             )],
             is_flow: false,
@@ -106,9 +109,10 @@ fn global_states() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalState,
             scene_category: "globals".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_value",
                 ApiParamType::List,
+                "List",
                 "当前项目暴露给其他项目的共享 List",
             )],
             is_flow: false,
@@ -120,9 +124,10 @@ fn global_states() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalState,
             scene_category: "globals".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_value",
                 ApiParamType::List,
+                "List",
                 "所有已激活项目的列表（数字索引为项目名，项目名索引为对应 _mod）",
             )],
             is_flow: false,
@@ -271,9 +276,10 @@ fn general_functions() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GlobalFunc,
             scene_category: "general".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_mods",
                 ApiParamType::List,
+                "List",
                 "已安装 BepInEx Mod 的 GUID 字符串列表",
             )],
             is_flow: false,
@@ -290,9 +296,10 @@ fn general_functions() -> Vec<ApiEntry> {
                 false,
                 "可选 Mod GUID；省略时返回 Custom Mission 版本",
             )],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_version",
                 ApiParamType::List,
+                "List",
                 "含 Major/Minor/Build 的版本 List，未安装时为 null",
             )],
             is_flow: false,
@@ -388,6 +395,25 @@ fn general_functions() -> Vec<ApiEntry> {
             description: "按命名参数动态调用函数或标签".to_string(),
         },
         ApiEntry {
+            id: "call_function_ref".to_string(),
+            code_name: "CallFunction".to_string(),
+            entry_kind: ApiEntryKind::GlobalFunc,
+            scene_category: "general".to_string(),
+            params: vec![ApiParamSpec::pos(
+                "function_reference",
+                ApiParamType::List,
+                true,
+                "含 function 与可选 parameters 的引用 List（位置参数）",
+            )],
+            outputs: vec![ApiPortSpec::new(
+                "out_result",
+                ApiParamType::Any,
+                "被调用函数的返回值",
+            )],
+            is_flow: true,
+            description: "按 FunctionReference 列表动态调用函数或标签".to_string(),
+        },
+        ApiEntry {
             id: "call_method".to_string(),
             code_name: "CallMethod".to_string(),
             entry_kind: ApiEntryKind::GlobalFunc,
@@ -459,6 +485,25 @@ fn general_functions() -> Vec<ApiEntry> {
             description: "按命名参数动态调用线程对象的方法或嵌套子标签".to_string(),
         },
         ApiEntry {
+            id: "call_method_ref".to_string(),
+            code_name: "CallMethod".to_string(),
+            entry_kind: ApiEntryKind::GlobalFunc,
+            scene_category: "general".to_string(),
+            params: vec![ApiParamSpec::pos(
+                "method_reference",
+                ApiParamType::List,
+                true,
+                "含 thread、method 与可选 parameters 的引用 List（位置参数）",
+            )],
+            outputs: vec![ApiPortSpec::new(
+                "out_result",
+                ApiParamType::Any,
+                "方法调用的返回值",
+            )],
+            is_flow: true,
+            description: "按 MethodReference 列表动态调用线程对象的方法或嵌套子标签".to_string(),
+        },
+        ApiEntry {
             id: "function_exists".to_string(),
             code_name: "FunctionExists".to_string(),
             entry_kind: ApiEntryKind::GlobalFunc,
@@ -512,9 +557,10 @@ fn general_functions() -> Vec<ApiEntry> {
                 true,
                 "结束整数（不包含）",
             )],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_list",
                 ApiParamType::List,
+                "List",
                 "0..stop-1 的整数序列 List",
             )],
             is_flow: false,
@@ -533,9 +579,10 @@ fn general_functions() -> Vec<ApiEntry> {
                     .with_default(ApiDefaultValue::Number(1.0))
                     .omit_if_default(),
             ],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_list",
                 ApiParamType::List,
+                "List",
                 "start..stop 的整数序列 List",
             )],
             is_flow: false,
@@ -570,9 +617,10 @@ fn general_functions() -> Vec<ApiEntry> {
                 true,
                 "要查询的事件名称",
             )],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_data",
                 ApiParamType::List,
+                "List",
                 "包含上帧事件数据的 0 基 List；未触发返回 null",
             )],
             is_flow: false,
@@ -1231,9 +1279,10 @@ fn file_functions() -> Vec<ApiEntry> {
                 .with_default(ApiDefaultValue::Bool(false))
                 .omit_if_default(),
             ],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_files",
                 ApiParamType::List,
+                "List",
                 "文件路径字符串 List",
             )],
             is_flow: false,

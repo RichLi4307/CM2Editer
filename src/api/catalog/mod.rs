@@ -3,9 +3,9 @@
 //! 以 `docs/documentation.html`（及纠偏后 `docs/kb/` 与 `docs/code_api_reference.md`）为唯一权威，
 //! 收录全部官方全局变量、通用/游戏/图形/音频/数学/向量/字符串/文件函数，以及 `Common` 与 18 类官方对象。
 
-pub mod game;
-pub mod global;
-pub mod objects;
+mod game;
+mod global;
+mod objects;
 pub mod types;
 
 pub use types::{
@@ -316,6 +316,238 @@ mod tests {
         // 9. AdultToy 11 项含 PistonFuta
         assert_eq!(ADULT_TOYS.len(), 11);
         assert!(ADULT_TOYS.contains(&"PistonFuta"));
+
+        // 10. 新增重载、并发位置参数、Position List 一致性与官方默认值
+        for id in [
+            "call_function_ref",
+            "call_method_ref",
+            "create_zone_list",
+            "equip_cosplay_list",
+            "unequip_cosplay_list",
+            "own_cosplay_list",
+            "equip_adult_toy_list",
+            "unequip_adult_toy_list",
+        ] {
+            assert!(catalog.get(id).is_some(), "missing overload {id}");
+        }
+
+        for id in [
+            "create_thread",
+            "thread_goto",
+            "create_listener",
+            "create_listener_local",
+            "create_event_listener",
+            "create_event_listener_local",
+        ] {
+            let Some(entry) = catalog.get(id) else {
+                panic!("missing {id}");
+            };
+            let var_idx = entry
+                .params
+                .iter()
+                .position(|p| p.arg_style == ArgStyle::VariadicPositional);
+            let map_idx = entry
+                .params
+                .iter()
+                .position(|p| p.arg_style == ArgStyle::ExpandedNamedMap);
+            assert!(var_idx.is_some(), "{id} must allow variadic positional args");
+            assert!(map_idx.is_some(), "{id} must allow expanded named map");
+            assert!(var_idx < map_idx, "{id} variadic must precede expanded map");
+        }
+
+        for id in [
+            "create_area_sphere",
+            "create_area_cylinder",
+            "create_area_cuboid",
+        ] {
+            let Some(entry) = catalog.get(id) else {
+                panic!("missing {id}");
+            };
+            let Some(compass) = entry.params.iter().find(|p| p.name == "compass") else {
+                panic!("{id} missing compass param");
+            };
+            assert_eq!(compass.default, Some(ApiDefaultValue::Bool(true)));
+            assert!(compass.omit_if_default);
+        }
+
+        let Some(snaps) = catalog.get("get_all_snapshots") else {
+            panic!("missing get_all_snapshots");
+        };
+        for p_name in ["deleted", "hidden"] {
+            let Some(param) = snaps.params.iter().find(|p| p.name == p_name) else {
+                panic!("get_all_snapshots missing {p_name}");
+            };
+            assert_eq!(param.default, Some(ApiDefaultValue::Bool(false)));
+            assert!(param.omit_if_default);
+        }
+
+        for id in ["get_random_position", "npc_get_position"] {
+            let Some(entry) = catalog.get(id) else {
+                panic!("missing {id}");
+            };
+            assert_eq!(entry.outputs[0].port_type, ApiParamType::List);
+            assert_eq!(entry.outputs[0].object_type.as_deref(), Some("List"));
+        }
+    }
+
+    #[test]
+    fn test_all_enum_ids_resolve_in_enums_registry() {
+        use crate::api::enums::enum_values;
+
+        let catalog = ApiCatalog::global();
+        for entry in catalog.entries() {
+            for param in &entry.params {
+                if param.param_type == ApiParamType::Enum {
+                    assert!(
+                        param.enum_id.is_some(),
+                        "{}.{} with Enum type must specify enum_id",
+                        entry.id,
+                        param.name
+                    );
+                }
+                if let Some(enum_id) = &param.enum_id {
+                    let Some(values) = enum_values(enum_id) else {
+                        panic!(
+                            "{}.{} references unknown enum_id `{}`",
+                            entry.id, param.name, enum_id
+                        );
+                    };
+                    assert!(
+                        !values.is_empty(),
+                        "enum_id `{enum_id}` must not be empty"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_list_outputs_and_object_types_closed_loop() {
+        let catalog = ApiCatalog::global();
+        let known_objects: HashSet<&str> = [
+            "Common",
+            "List",
+            "Thread",
+            "Listener",
+            "EventListener",
+            "MissionPanel",
+            "MissionMenuItem",
+            "Area",
+            "Zone",
+            "Condition",
+            "ItemCondition",
+            "InteractArea",
+            "Text",
+            "MessengerChat",
+            "Audio",
+            "Gallery",
+            "Snapshot",
+            "NPC",
+            "Input",
+        ]
+        .into_iter()
+        .collect();
+
+        for entry in catalog.entries() {
+            if let ApiEntryKind::Method(obj) = &entry.entry_kind {
+                assert!(
+                    known_objects.contains(obj.as_str()),
+                    "unknown method object_type `{obj}` on {}",
+                    entry.id
+                );
+            }
+            for param in &entry.params {
+                if let Some(obj) = &param.object_type {
+                    assert!(
+                        known_objects.contains(obj.as_str()),
+                        "unknown param object_type `{obj}` on {}.{}",
+                        entry.id,
+                        param.name
+                    );
+                }
+            }
+            for port in &entry.outputs {
+                if port.port_type == ApiParamType::List {
+                    assert_eq!(
+                        port.object_type.as_deref(),
+                        Some("List"),
+                        "List output {}.{} must tag object_type = \"List\"",
+                        entry.id,
+                        port.id
+                    );
+                }
+                if let Some(obj) = &port.object_type {
+                    assert!(
+                        known_objects.contains(obj.as_str()),
+                        "unknown output object_type `{obj}` on {}.{}",
+                        entry.id,
+                        port.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_param_invariants_across_catalog() {
+        let catalog = ApiCatalog::global();
+        for entry in catalog.entries() {
+            let mut param_names = HashSet::new();
+            let mut named_keys = HashSet::new();
+            let mut variadic_count = 0usize;
+            let mut expanded_count = 0usize;
+
+            for param in &entry.params {
+                assert!(
+                    param_names.insert(param.name.as_str()),
+                    "duplicate param name `{}` in {}",
+                    param.name,
+                    entry.id
+                );
+                match &param.arg_style {
+                    ArgStyle::Named(key) => {
+                        assert!(
+                            named_keys.insert(key.as_str()),
+                            "duplicate named arg key `{}` in {}",
+                            key,
+                            entry.id
+                        );
+                    }
+                    ArgStyle::VariadicPositional => {
+                        variadic_count += 1;
+                    }
+                    ArgStyle::ExpandedNamedMap => {
+                        expanded_count += 1;
+                    }
+                    ArgStyle::Positional => {}
+                }
+                assert!(
+                    !(param.required && param.omit_if_default),
+                    "param {}.{} cannot be both required and omit_if_default",
+                    entry.id,
+                    param.name
+                );
+                if param.arg_style != ArgStyle::ExpandedNamedMap && param.omit_if_default {
+                    assert!(
+                        param.default.is_some(),
+                        "param {}.{} with omit_if_default must declare default",
+                        entry.id,
+                        param.name
+                    );
+                }
+            }
+
+            assert!(
+                variadic_count <= 1,
+                "{} has multiple VariadicPositional params",
+                entry.id
+            );
+            assert!(
+                expanded_count <= 1,
+                "{} has multiple ExpandedNamedMap params",
+                entry.id
+            );
+        }
     }
 
     #[test]
@@ -377,11 +609,11 @@ mod tests {
         let Ok(json) = serde_json::to_string(catalog) else {
             panic!("failed to serialize ApiCatalog");
         };
-        let Ok(mut decoded) = serde_json::from_str::<ApiCatalog>(&json) else {
+        let Ok(decoded) = serde_json::from_str::<ApiCatalog>(&json) else {
             panic!("failed to deserialize ApiCatalog");
         };
-        decoded.rebuild_index();
         assert_eq!(catalog, &decoded);
         assert!(decoded.get("thread_goto").is_some());
+        assert!(decoded.get("create_area_sphere").is_some());
     }
 }

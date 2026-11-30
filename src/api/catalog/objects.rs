@@ -293,9 +293,10 @@ fn list_entries() -> Vec<ApiEntry> {
             )
             .with_default(ApiDefaultValue::Bool(false))
             .omit_if_default()],
-            vec![ApiPortSpec::new(
+            vec![ApiPortSpec::typed_object(
                 "out_keys",
                 ApiParamType::List,
+                "List",
                 "包含键名的 0 基新 List",
             )],
             false,
@@ -317,6 +318,11 @@ fn thread_entries() -> Vec<ApiEntry> {
                     ApiParamType::String,
                     true,
                     "入口标签名（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
                 ),
                 ApiParamSpec::expanded_map(
                     "params",
@@ -342,6 +348,11 @@ fn thread_entries() -> Vec<ApiEntry> {
                     ApiParamType::String,
                     true,
                     "目标标签名（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
                 ),
                 ApiParamSpec::expanded_map(
                     "params",
@@ -383,6 +394,11 @@ fn listener_entries() -> Vec<ApiEntry> {
                     true,
                     "每帧回调的标签名（位置参数）",
                 ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
+                ),
                 ApiParamSpec::expanded_map(
                     "params",
                     "可选传递给监听器的命名参数表",
@@ -407,6 +423,11 @@ fn listener_entries() -> Vec<ApiEntry> {
                     ApiParamType::String,
                     true,
                     "每帧回调的标签名（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
                 ),
                 ApiParamSpec::expanded_map(
                     "params",
@@ -444,6 +465,11 @@ fn event_listener_entries() -> Vec<ApiEntry> {
                     true,
                     "要监听的事件名称（位置参数）",
                 ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
+                ),
                 ApiParamSpec::expanded_map(
                     "params",
                     "可选传递给事件回调的命名参数表",
@@ -475,6 +501,11 @@ fn event_listener_entries() -> Vec<ApiEntry> {
                     ApiParamType::String,
                     true,
                     "要监听的事件名称（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "args",
+                    ApiParamType::Any,
+                    "可选匿名位置参数（进入目标作用域 _args）",
                 ),
                 ApiParamSpec::expanded_map(
                     "params",
@@ -884,8 +915,10 @@ fn area_entries() -> Vec<ApiEntry> {
                     "compass",
                     ApiParamType::Any,
                     false,
-                    "罗盘显示布尔值或自定义图标相对路径（compass=）",
-                ),
+                    "罗盘显示布尔值或自定义图标相对路径（默认 true，compass=）",
+                )
+                .with_default(ApiDefaultValue::Bool(true))
+                .omit_if_default(),
             ],
             outputs: vec![ApiPortSpec::object("out_area", "Area", "球形 Area 对象")],
             is_flow: true,
@@ -924,8 +957,10 @@ fn area_entries() -> Vec<ApiEntry> {
                     "compass",
                     ApiParamType::Any,
                     false,
-                    "罗盘显示布尔值或自定义图标相对路径（compass=）",
-                ),
+                    "罗盘显示布尔值或自定义图标相对路径（默认 true，compass=）",
+                )
+                .with_default(ApiDefaultValue::Bool(true))
+                .omit_if_default(),
             ],
             outputs: vec![ApiPortSpec::object("out_area", "Area", "圆柱形 Area 对象")],
             is_flow: true,
@@ -967,8 +1002,10 @@ fn area_entries() -> Vec<ApiEntry> {
                     "compass",
                     ApiParamType::Any,
                     false,
-                    "罗盘显示布尔值或自定义图标相对路径（compass=）",
-                ),
+                    "罗盘显示布尔值或自定义图标相对路径（默认 true，compass=）",
+                )
+                .with_default(ApiDefaultValue::Bool(true))
+                .omit_if_default(),
             ],
             outputs: vec![ApiPortSpec::object("out_area", "Area", "长方体 Area 对象")],
             is_flow: true,
@@ -1120,6 +1157,21 @@ fn zone_entries() -> Vec<ApiEntry> {
             outputs: vec![ApiPortSpec::object("out_zone", "Zone", "组合后的 Zone 对象")],
             is_flow: true,
             description: "将一个或多个 Area（或 Area 列表）组合为 Zone 对象".to_string(),
+        },
+        ApiEntry {
+            id: "create_zone_list".to_string(),
+            code_name: "CreateZone".to_string(),
+            entry_kind: ApiEntryKind::Constructor,
+            scene_category: "world.zone".to_string(),
+            params: vec![ApiParamSpec::pos(
+                "areas",
+                ApiParamType::List,
+                true,
+                "包含 Area 对象的列表（位置参数）",
+            )],
+            outputs: vec![ApiPortSpec::object("out_zone", "Zone", "组合后的 Zone 对象")],
+            is_flow: true,
+            description: "通过 Area 列表创建 Zone 对象（List 重载）".to_string(),
         },
         obj_method(
             "zone_set_visible",
@@ -1915,7 +1967,9 @@ fn gallery_entries() -> Vec<ApiEntry> {
             ],
             outputs: vec![ApiPortSpec::object("out_gallery", "Gallery", "图库选择对象")],
             is_flow: true,
-            description: "创建按条件/区域/回调筛选照片的图库对象".to_string(),
+            description:
+                "创建按条件/区域/回调筛选照片的图库对象（4 个可选位置参数由引擎按运行时类型识别，省略前置参数时不得补 null 占位）"
+                    .to_string(),
         },
         obj_method(
             "gallery_show",
@@ -1955,9 +2009,10 @@ fn gallery_entries() -> Vec<ApiEntry> {
             "GetSelection",
             "game.snapshot",
             vec![],
-            vec![ApiPortSpec::new(
+            vec![ApiPortSpec::typed_object(
                 "out_selection",
                 ApiParamType::List,
+                "List",
                 "所选照片引用字符串的 0 基 List",
             )],
             false,
@@ -2221,7 +2276,12 @@ fn npc_entries() -> Vec<ApiEntry> {
             "GetPosition",
             "world.npc",
             vec![],
-            vec![ApiPortSpec::new("out_position", ApiParamType::Vector, "NPC 位置 List（死亡返回 null）")],
+            vec![ApiPortSpec::typed_object(
+                "out_position",
+                ApiParamType::List,
+                "List",
+                "NPC 位置 List（含 stage/x/y/z/rx/ry/rz/rw，死亡返回 null）",
+            )],
             false,
             "获取 NPC 当前场景与坐标位置",
         ),

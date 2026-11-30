@@ -94,7 +94,7 @@
 2. [x] **全量纠偏并收录官方签名（`global.rs` + `game.rs` + `objects.rs`）**：
    - 覆盖全部 9 个 `GlobalState`、官方全局函数、游戏函数、图形/音频/数学/向量/字符串/文件函数、对象构造函数，以及 `Common` + 全部 18 类官方对象方法；
    - **彻底清除** `.Destroy()` 与 25+ 个捏造/错名方法；
-   - **修复全部已知签名错配**：~80+ 个 B 类函数改标 `Positional`；`CreateMessengerChat`（`Title` 位置 + `icontext`/`icontextcolor`/`iconcolor`/`iconfilename` 全小写）；`DropItem` / `PlaySoundEffect` / `CreateInteractArea`（`x/y/z`）；`List.Insert`/`Remove`（命名 `index`/`count`）；`NPC.Warp`/`AddWaypoint`/读写属性方法；`GetSettings`/`GetMods` 输出标为 `ApiParamType::List`；`GetImageReference` 纠正为 `String`；`CreateEventListener*` 描述修正 `_eventdata`/`_eventname`；`ADULT_TOYS` 11 项含 `PistonFuta`。
+   - **修复全部已知签名错配**：~80+ 个 B 类函数改标 `Positional`；`CreateMessengerChat`（`Title` 位置 + `icontext`/`icontextcolor`/`iconcolor`/`iconfilename` 全小写）；`DropItem` / `PlaySoundEffect` / `CreateInteractArea`（`x/y/z`）；`List.Insert`/`Remove`（命名 `index`/`count`）；`NPC.Warp`/`AddWaypoint`/读写属性方法；`_settings`/`GetMods` 输出标为 `ApiParamType::List`（`object_type: "List"`）；`GetImageReference` 纠正为 `String`；`CreateEventListener*` 描述修正 `_eventdata`/`_eventname`；`ADULT_TOYS` 11 项含 `PistonFuta`。
 
 ### M1.4 v3 图抽象模型与验证器（`src/graph/` 推倒重写）
 
@@ -144,7 +144,7 @@
 | 批次 | 内容 | 独立验收点 |
 |---|---|---|
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
-| **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法，7 项新增单测 + 全仓 224 lib + 9 integration 全部通过 |
+| **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法（含 P0/P1/P2 红队修复），11 项新增单测 + 全仓 228 lib + 9 integration 全部通过 |
 | **Step 3** | M1.4 | `MissionModule` / `NodeKind` / `ParamValue::Expr` / `GraphValidator` 完成，单测覆盖入口/标识符/作用域/环校验 |
 | **Step 4** | M1.5 | `lower_module_to_ast` 编译器核心完成，覆盖控制流/逃生舱/声明式调用/嵌套阶段生成 |
 | **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |

@@ -348,6 +348,28 @@ fn game_functions() -> Vec<ApiEntry> {
             description: "穿戴一件或多件角色扮演服装（变长位置参数）".to_string(),
         },
         ApiEntry {
+            id: "equip_cosplay_list".to_string(),
+            code_name: "EquipCosplay".to_string(),
+            entry_kind: ApiEntryKind::GameFunc,
+            scene_category: "game.equipment".to_string(),
+            params: vec![
+                ApiParamSpec::pos(
+                    "cosplay_keys",
+                    ApiParamType::List,
+                    true,
+                    "服装键名列表（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "more_lists",
+                    ApiParamType::List,
+                    "更多服装键名列表（变长位置参数）",
+                ),
+            ],
+            outputs: vec![],
+            is_flow: true,
+            description: "通过服装键名列表穿戴服装（List 重载）".to_string(),
+        },
+        ApiEntry {
             id: "unequip_cosplay".to_string(),
             code_name: "UnequipCosplay".to_string(),
             entry_kind: ApiEntryKind::GameFunc,
@@ -368,6 +390,28 @@ fn game_functions() -> Vec<ApiEntry> {
             outputs: vec![],
             is_flow: true,
             description: "脱下指定角色扮演服装（变长位置参数）".to_string(),
+        },
+        ApiEntry {
+            id: "unequip_cosplay_list".to_string(),
+            code_name: "UnequipCosplay".to_string(),
+            entry_kind: ApiEntryKind::GameFunc,
+            scene_category: "game.equipment".to_string(),
+            params: vec![
+                ApiParamSpec::pos(
+                    "cosplay_keys",
+                    ApiParamType::List,
+                    true,
+                    "要脱下的服装键名列表（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "more_lists",
+                    ApiParamType::List,
+                    "更多服装键名列表（变长位置参数）",
+                ),
+            ],
+            outputs: vec![],
+            is_flow: true,
+            description: "通过服装键名列表脱下指定服装（List 重载）".to_string(),
         },
         ApiEntry {
             id: "unequip_all_cosplay".to_string(),
@@ -411,6 +455,36 @@ fn game_functions() -> Vec<ApiEntry> {
                 .to_string(),
         },
         ApiEntry {
+            id: "own_cosplay_list".to_string(),
+            code_name: "OwnCosplay".to_string(),
+            entry_kind: ApiEntryKind::GameFunc,
+            scene_category: "game.equipment".to_string(),
+            params: vec![
+                ApiParamSpec::named(
+                    "owns",
+                    "owns",
+                    ApiParamType::Boolean,
+                    true,
+                    "是否拥有（owns=）",
+                )
+                .with_default(ApiDefaultValue::Bool(true)),
+                ApiParamSpec::pos(
+                    "cosplay_keys",
+                    ApiParamType::List,
+                    true,
+                    "服装键名列表（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "more_lists",
+                    ApiParamType::List,
+                    "更多服装键名列表（变长位置参数）",
+                ),
+            ],
+            outputs: vec![],
+            is_flow: true,
+            description: "通过服装键名列表设置玩家对服装的拥有状态（List 重载）".to_string(),
+        },
+        ApiEntry {
             id: "equip_adult_toy".to_string(),
             code_name: "EquipAdultToy".to_string(),
             entry_kind: ApiEntryKind::GameFunc,
@@ -435,6 +509,28 @@ fn game_functions() -> Vec<ApiEntry> {
             description: "装备一件或多件成人玩具（变长位置参数）".to_string(),
         },
         ApiEntry {
+            id: "equip_adult_toy_list".to_string(),
+            code_name: "EquipAdultToy".to_string(),
+            entry_kind: ApiEntryKind::GameFunc,
+            scene_category: "game.equipment".to_string(),
+            params: vec![
+                ApiParamSpec::pos(
+                    "adult_toys",
+                    ApiParamType::List,
+                    true,
+                    "成人玩具名称列表（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "more_lists",
+                    ApiParamType::List,
+                    "更多成人玩具名称列表（变长位置参数）",
+                ),
+            ],
+            outputs: vec![],
+            is_flow: true,
+            description: "通过名称列表装备成人玩具（List 重载）".to_string(),
+        },
+        ApiEntry {
             id: "unequip_adult_toy".to_string(),
             code_name: "UnequipAdultToy".to_string(),
             entry_kind: ApiEntryKind::GameFunc,
@@ -457,6 +553,28 @@ fn game_functions() -> Vec<ApiEntry> {
             outputs: vec![],
             is_flow: true,
             description: "卸下指定成人玩具（变长位置参数）".to_string(),
+        },
+        ApiEntry {
+            id: "unequip_adult_toy_list".to_string(),
+            code_name: "UnequipAdultToy".to_string(),
+            entry_kind: ApiEntryKind::GameFunc,
+            scene_category: "game.equipment".to_string(),
+            params: vec![
+                ApiParamSpec::pos(
+                    "adult_toys",
+                    ApiParamType::List,
+                    true,
+                    "要卸下的成人玩具名称列表（位置参数）",
+                ),
+                ApiParamSpec::variadic(
+                    "more_lists",
+                    ApiParamType::List,
+                    "更多成人玩具名称列表（变长位置参数）",
+                ),
+            ],
+            outputs: vec![],
+            is_flow: true,
+            description: "通过名称列表卸下指定成人玩具（List 重载）".to_string(),
         },
         ApiEntry {
             id: "set_player_position".to_string(),
@@ -661,9 +779,10 @@ fn game_functions() -> Vec<ApiEntry> {
                 true,
                 "距玩家最小距离（位置参数）",
             )],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_position",
-                ApiParamType::Vector,
+                ApiParamType::List,
+                "List",
                 "随机点位 List（含 stage/x/y/z），无有效点时为 null",
             )],
             is_flow: false,
@@ -855,9 +974,10 @@ fn game_functions() -> Vec<ApiEntry> {
             entry_kind: ApiEntryKind::GameFunc,
             scene_category: "game.stage".to_string(),
             params: vec![],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_waypoints",
                 ApiParamType::List,
+                "List",
                 "当前场景路点列表（每项含 Type/RouteInteractType/Position）",
             )],
             is_flow: false,
@@ -1021,9 +1141,10 @@ fn additional_game_functions() -> Vec<ApiEntry> {
                 true,
                 "照片/快照引用字符串（位置参数）",
             )],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_data",
                 ApiParamType::List,
+                "List",
                 "快照拍摄时的状态元数据 List",
             )],
             is_flow: false,
@@ -1041,18 +1162,23 @@ fn additional_game_functions() -> Vec<ApiEntry> {
                     ApiParamType::Boolean,
                     false,
                     "是否包含已标记删除的快照（deleted=）",
-                ),
+                )
+                .with_default(ApiDefaultValue::Bool(false))
+                .omit_if_default(),
                 ApiParamSpec::named(
                     "hidden",
                     "hidden",
                     ApiParamType::Boolean,
                     false,
                     "是否包含隐藏快照（hidden=）",
-                ),
+                )
+                .with_default(ApiDefaultValue::Bool(false))
+                .omit_if_default(),
             ],
-            outputs: vec![ApiPortSpec::new(
+            outputs: vec![ApiPortSpec::typed_object(
                 "out_snapshots",
                 ApiParamType::List,
+                "List",
                 "快照引用字符串列表",
             )],
             is_flow: false,

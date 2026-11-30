@@ -12,7 +12,7 @@
 - v0.3.0-alpha 已发布，当前进入 **v0.4.0** 开发。
 - P3.4 UI 设计规范落地：**阶段 A（令牌化）、B（TokenButton/TokenComboBox）、C（i18n 守卫）**已完成；吸附式窗口方案已移出 P3.4，作为 v0.4.0 分支/RFC 试点。
 - P3.1 手动冒烟测试：因当前 UX 仍在重构中，暂不继续执行，待 B/C/D 阶段完成后再复测。
-- 自动化测试：`cargo test --lib` **224 项通过**；`cargo test` 完整套件（224 lib + 9 integration）全部通过。
+- 自动化测试：`cargo test --lib` **228 项通过**；`cargo test` 完整套件（228 lib + 9 integration）全部通过。
 - `cargo clippy --lib` **0 warnings**。
 
 ---
@@ -62,7 +62,7 @@
 
 ### 自动化测试
 
-- **库单元测试**：`cargo test --lib` **224 项全部通过**。新增核心覆盖包括：
+- **库单元测试**：`cargo test --lib` **228 项全部通过**。新增核心覆盖包括：
   - 图序列化/反序列化、项目生命周期（新建/保存/打开/导出/重命名/删除）。
   - 画布、节点渲染、交互、DataFlow 边命中。
   - 节点库搜索、收藏、场景分类覆盖。
@@ -120,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-01 | 修复 | 完成 M1.3 `ApiCatalog` 红队审计全部 P0/P1/P2 修复：`types.rs` 改用 `#[serde(from = "ApiCatalogWire")]` 反序列化自动重建 `index_by_id` 并写明 `params` 顺序发射契约；`enums.rs` 补齐 `TEXT_ALIGNMENTS`/`CHAT_ORIENTATIONS`/`NPC_AVATAR_TYPES`/`NPC_ACTIONS` 4 个枚举表及 `enum_values` 查表函数；`global.rs`/`game.rs`/`objects.rs` 补齐全部 `List` 输出的 `object_type: "List"` 闭环、6 个并发原语匿名位置参数、`CallFunction`/`CallMethod` 引用重载、`CreateZone` 与 5 个装备/服装 `List` 重载、`CreateArea.compass` 与 `GetAllSnapshots` 默认值、`Position` 类型统一为 `List`；`mod.rs` 收窄内部模块可见性并新增 4 项闭环/不变量守卫测试；`cargo test`（228 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | M1.3 | 实施 v3 架构 **M1 Step 2**：新增单一声明式官方 API 目录 `src/api/catalog/{mod,types,global,game,objects}.rs` 并导出至 `src/api/mod.rs`；定义强类型 `ApiDefaultValue`、`ApiParamType`、`ArgStyle`、`ApiEntryKind`、`ApiParamSpec`、`ApiPortSpec`（含 `object_type`）与 `ApiCatalog`；对齐 `docs/documentation.html` 完整收录 9 个 `GlobalState`、全部通用/游戏/图形/音频/数学/向量/字符串/文件函数，以及 `Common` + 18 类官方对象构造函数与方法，彻底剔除 `.Destroy()` 与捏造方法并修复全部已知签名错配；`cargo test`（224 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | 修复 | 完成 M1.1–M1.2 红队审计修复：`ast.rs` 新增 `CodeStmt::BlankLine` 与 `CodeLValue::Raw(String)`；`emitter.rs` 修复 `Mul`/`Add` 右侧同级不同运算符与字符串拼接括号保护、`RawExpr` 优先级隔离、`Unary(Not\|Plus)` 与 `**` 交互及连续一元嵌套括号、`escape_string` 仅输出官方证实的 `\"`/`\\`/`\n`（剥离 `\r`、`\t` 转空格）、`RawLines` 空白行归一化，并将 `testmission` 校验升级为完整快照 `assert_eq!` 与新增 4 组 P1/P2 回归单测；`cargo test`（217 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | M1.1–M1.2 | 实施 v3 架构 **M1 Step 1**：创建备份标签 `backup/v2-final-before-v3`；扩展 `formatter.rs`（`write_blank_line`）；新增 `src/code_gen/ast.rs`（`CodeModule`/`CodeStmt`/`CodeExpr`/`CallArg`/14 级运算符，全部 derive `Serialize`/`Deserialize`）与 `src/code_gen/emitter.rs`（`CodeEmitter`，锁死 Tab 缩进、仅标签带 `:`、`#` 注释、字符串转义、`(-x)` 保护、无 `[...]`/`{...}` 字面量、无冗余 `_result = null` 与位置/命名参数混用），导出至 `src/code_gen/mod.rs`；`cargo test` 全套件（213 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |

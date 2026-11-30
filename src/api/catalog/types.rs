@@ -264,6 +264,9 @@ pub struct ApiEntry {
     /// 场景面板分类键（用于前端节点库分组）
     pub scene_category: String,
     /// 参数列表（顺序决定位置参数顺序）
+    ///
+    /// **M1.5 编译器契约**：发射调用参数时必须严格按 `params` 声明顺序逐项发射，
+    /// 禁止将 `Positional` 与 `Named` 分组重排（如 `OwnCosplay`、`List.Insert`、`Text.Add`、`SetButtons`）。
     pub params: Vec<ApiParamSpec>,
     /// 输出端口列表
     pub outputs: Vec<ApiPortSpec>,
@@ -275,10 +278,22 @@ pub struct ApiEntry {
 
 /// 单一声明式官方 `.code` API 目录
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "ApiCatalogWire")]
 pub struct ApiCatalog {
     entries: Vec<ApiEntry>,
     #[serde(skip)]
     index_by_id: HashMap<String, usize>,
+}
+
+#[derive(Deserialize)]
+struct ApiCatalogWire {
+    entries: Vec<ApiEntry>,
+}
+
+impl From<ApiCatalogWire> for ApiCatalog {
+    fn from(wire: ApiCatalogWire) -> Self {
+        Self::from_entries(wire.entries)
+    }
 }
 
 impl PartialEq for ApiCatalog {
