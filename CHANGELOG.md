@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1 Step 1：.code AST 与权威发射器）
+
+- **M1.1 封存备份与增量挂载**：创建 Git 备份标签 `backup/v2-final-before-v3` 封存 v2 现状；在 `src/code_gen/` 下增量新增 `ast.rs` 与 `emitter.rs` 并导出至 `src/code_gen/mod.rs`，保留旧 v2 代码与 UI 编译不破坏既有功能。
+- **M1.2 `.code` 权威 AST（`src/code_gen/ast.rs`）**：定义 `CodeModule`、`LabelDef`、`CodeStmt`（含递归嵌套标签、`Assign`/`CodeLValue`/`AssignOp`、`ExprStmt`、`If`/`elseif`/`else`、`While`、`For`、`Break`、`Return`、`RawLines`、`Comment`）、`CodeExpr`（含 14 级官方 `BinaryOp`、`UnaryOp`、`Call`/`MethodCall`、`CreateList`/`Vector`/`Quaternion`/`Color`/`Range`、`RawExpr`）与 `CallArg`（`Positional` / `Named`），全核心类型支持 `Serialize` / `Deserialize`。
+- **M1.2 权威代码发射器（`src/code_gen/emitter.rs`）**：扩展 `CodeFormatter::write_blank_line`，实现 `CodeEmitter` 从结构上锁死官方 `.code` 词法铁律（单 Tab 缩进、仅标签后带 `:`、`if`/`elseif`/`else`/`while`/`for` 无冒号且默认无外层括号、`#` 注释、字符串 `\"`/`\\`/`\n`/`\r`/`\t` 转义、负数与一元负号 `(-x)` 保护、禁止 `[...]`/`{...}` 字面量、禁止尾部冗余 `_result = null`、支持位置与命名参数混用）。
+- **测试与质量**：新增 `formatter`（+1）、`ast`（+3）、`emitter`（+11）共 15 项单元测试（含 `testmission.code` 等价结构发射校验）；`cargo test` 全套件（213 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 文档（v3 推倒重来分阶段规划）
 
 - **确定 M2 前端选型并修正三阶段 TODO（均暂未实施）**：

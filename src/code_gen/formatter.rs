@@ -62,6 +62,11 @@ impl CodeFormatter {
         self.content.push_str(text);
     }
 
+    /// 写入一个不带缩进前缀的纯空行
+    pub fn write_blank_line(&mut self) {
+        self.content.push('\n');
+    }
+
     /// 返回当前累积的文本内容
     pub fn content(&self) -> &str {
         &self.content
@@ -115,5 +120,15 @@ mod tests {
         f.indent();
         f.write_line("x");
         assert_eq!(f.content(), "    x\n");
+    }
+
+    #[test]
+    fn test_write_blank_line() {
+        let mut f = CodeFormatter::new();
+        f.indent();
+        f.write_line("a");
+        f.write_blank_line();
+        f.write_line("b");
+        assert_eq!(f.content(), "\ta\n\n\tb\n");
     }
 }

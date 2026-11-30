@@ -1,6 +1,6 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器
 
-> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；本计划**暂未实施**）  
+> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1（M1.1 + M1.2）已完成**，Step 2–5 待实施）  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**。彻底废弃旧 `ContainerGraph`、`188` 变体硬编码 `NodeType`、双轨手写 `definitions.rs` + `method_registry.rs` 与字符串拼接式 `generator.rs`，直接启用 **`version: "3.0"`**。
 
 ---
@@ -32,11 +32,11 @@
 
 ## 2. 分模块详细工程任务（M1.1 – M1.6）
 
-### M1.1 工程备份、模块边界与 v3 内核骨架
+### M1.1 工程备份、模块边界与 v3 内核骨架 ✅
 
 - **实施前准备**：
-  - 打 Git 备份标签 `backup/v2-final-before-v3`，完整封存当前 v2 代码与测试基准。
-  - 在过渡期可通过模块隔离或 feature/重构分支保证每个 Step 可独立 `cargo test` 验证。
+  - [x] 打 Git 备份标签 `backup/v2-final-before-v3`，完整封存当前 v2 代码与测试基准。
+  - [x] 在过渡期采用增量并行挂载策略：在 `src/code_gen/` 新增 `ast.rs` 与 `emitter.rs` 并导出到 `mod.rs`，暂不破坏旧 v2 代码，保证每个 Step 可独立 `cargo test` 验证。
 - **单向模块依赖约束（零循环依赖）**：
   ```text
   api_catalog（静态声明式官方 API 数据 + enums + namespace + coordinate）
@@ -48,11 +48,11 @@
   project（多 .code 文件工程管理 + 跨文件全局符号表）
   ```
 
-### M1.2 `.code` AST 与权威发射器（`src/code_gen/ast.rs` + `src/code_gen/emitter.rs`）
+### M1.2 `.code` AST 与权威发射器（`src/code_gen/ast.rs` + `src/code_gen/emitter.rs`）✅
 
 先建完整 `.code` 语法树，从结构上杜绝非法语法（`[...]`/`{...}`/`//` 注释/乱加 `key=`/冗余 `_result = null`）：
 
-1. **语法树核心结构体**：
+1. [x] **语法树核心结构体（`src/code_gen/ast.rs`）**：
    - `CodeModule { pub stmts: Vec<CodeStmt> }`：支持顶层语句与顶层标签自由交替混排。
    - `CodeStmt`：
      - `Label(LabelDef)`：`LabelDef { pub name: String, pub body: Vec<CodeStmt> }`（支持递归嵌套子标签，如状态机检查点或线程方法 `t.Method()`）；
@@ -74,7 +74,7 @@
      - `CreateList(Vec<CallArg>)`、`Vector { x, y, z }`、`Quaternion { rx, ry, rz, rw }`、`Color { r, g, b, a }`、`Range { start, stop, step }`；
      - `RawExpr(String)`（供 `ParamValue::Expr` 原样发射）。
    - `CallArg`：`Positional(CodeExpr)` | `Named(String, CodeExpr)`。
-2. **权威发射器 `CodeEmitter`（基于 `CodeFormatter`）**：
+2. [x] **权威发射器 `CodeEmitter`（`src/code_gen/emitter.rs`，基于 `CodeFormatter`）**：
    - 严格使用单个 Tab（`\t`）缩进；仅标签名后加 `:`，`if`/`elseif`/`else`/`while`/`for` 后不加冒号；
    - 注释仅输出 `#`；字符串字面量强制转义 `\"` / `\\` / `\n`；
    - 不在标签末尾强行追加 `_result = null`；`if`/`while` 默认不加多余外层括号（符合官方性能建议）。
@@ -143,7 +143,7 @@
 
 | 批次 | 内容 | 独立验收点 |
 |---|---|---|
-| **Step 1** | M1.1 + M1.2 | 打 v2 备份 tag；`CodeAst` + `CodeEmitter` 完成，覆盖全部 `.code` 语法构造的单测通过 |
+| **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
 | **Step 2** | M1.3 | `ApiCatalog` 声明式库完成，对齐官方 `docs/documentation.html` 核心函数与 16 类对象方法 |
 | **Step 3** | M1.4 | `MissionModule` / `NodeKind` / `ParamValue::Expr` / `GraphValidator` 完成，单测覆盖入口/标识符/作用域/环校验 |
 | **Step 4** | M1.5 | `lower_module_to_ast` 编译器核心完成，覆盖控制流/逃生舱/声明式调用/嵌套阶段生成 |

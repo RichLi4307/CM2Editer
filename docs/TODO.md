@@ -12,7 +12,7 @@
 - v0.3.0-alpha 已发布，当前进入 **v0.4.0** 开发。
 - P3.4 UI 设计规范落地：**阶段 A（令牌化）、B（TokenButton/TokenComboBox）、C（i18n 守卫）**已完成；吸附式窗口方案已移出 P3.4，作为 v0.4.0 分支/RFC 试点。
 - P3.1 手动冒烟测试：因当前 UX 仍在重构中，暂不继续执行，待 B/C/D 阶段完成后再复测。
-- 自动化测试：`cargo test --lib` **198 项通过**；`cargo test` 完整套件（198 lib + 9 integration）全部通过。
+- 自动化测试：`cargo test --lib` **213 项通过**；`cargo test` 完整套件（213 lib + 9 integration）全部通过。
 - `cargo clippy --lib` **0 warnings**。
 
 ---
@@ -51,8 +51,8 @@
   8. [ ] 同步更新 `docs/node_types.md`：新增 A 类节点表格、更新分类、说明生命周期用法。
   9. [ ] 同步更新 `docs/analysis_mission_panel_workflows.md`：标记已修复项。
   10. [ ] `cargo test` 全绿后提交。
-- [ ] **v3 推倒重来三阶段重构路线（不适配 v2.0，均暂未实施）**：经确定放弃适配基于过时理解设计的 v2.0 结构，整套图内核、API 契约与编译器推倒重写（保留 `assets/`、`theme`、领域选择器与 `formatter`），拆分为以下三份分阶段 TODO（其中 **M1 工程计划已细化**）：
-  1. [ ] **M1 — 图内核 + 声明式 API + `.code` AST 编译器**（[详细工程计划](TODO_M1_graph_kernel.md)）：纯后端先行（零 UI 耦合），构建 `.code` AST 与权威发射器、单一声明式 `ApiCatalog`、v3 `MissionModule`（`init` / `MissionFlow` / `Function` / `Listener` + ~15 精简原语 `NodeKind` + `If.out_next` + `ParamValue::Expr` & `RawCode` 双逃生舱）、JSON v3.0 序列化、跨文件符号表与黄金快照测试（分 5 步实施）。
+- [ ] **v3 推倒重来三阶段重构路线（不适配 v2.0，M1 已启动）**：经确定放弃适配基于过时理解设计的 v2.0 结构，整套图内核、API 契约与编译器推倒重写（保留 `assets/`、`theme`、领域选择器与 `formatter`），拆分为以下三份分阶段 TODO：
+  1. [ ] **M1 — 图内核 + 声明式 API + `.code` AST 编译器**（[详细工程计划](TODO_M1_graph_kernel.md)）：纯后端先行（零 UI 耦合），构建 `.code` AST 与权威发射器（**Step 1 / M1.1–M1.2 ✅ 已完成**）、单一声明式 `ApiCatalog`、v3 `MissionModule`（`init` / `MissionFlow` / `Function` / `Listener` + ~15 精简原语 `NodeKind` + `If.out_next` + `ParamValue::Expr` & `RawCode` 双逃生舱）、JSON v3.0 序列化、跨文件符号表与黄金快照测试（分 5 步实施）。
   2. [ ] **M2 — Tauri v2 + React Flow 前端重建与任务工作流**（[阶段框架 TODO](TODO_M2_api_and_compiler.md)）：采用 **Tauri v2 + React/TS + Tailwind CSS + `@xyflow/react` + CodeMirror 6** 重建现代化桌面前端，围绕 M1 `MissionModule` 与 `ApiCatalog` 提供阶段流视图、数据驱动节点库、三态属性面板（常量 / Data / `Expr`）、CodeMirror 高亮预览与复用 `assets/` 领域选择器。
   3. [ ] **M3 — 高层任务宏积木 + AST 降级编译**（[阶段框架 TODO](TODO_M3_macro_lowering.md)）：基于 `NodeKind::Macro` 与 `CodeAst` 管线实现等待/持续达标进度条/聊天按钮等任务宏自动降级展开，并在 CodeMirror 6 中增强 `Expr` / `RawCode` 智能补全。
 
@@ -120,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-01 | M1.1–M1.2 | 实施 v3 架构 **M1 Step 1**：创建备份标签 `backup/v2-final-before-v3`；扩展 `formatter.rs`（`write_blank_line`）；新增 `src/code_gen/ast.rs`（`CodeModule`/`CodeStmt`/`CodeExpr`/`CallArg`/14 级运算符，全部 derive `Serialize`/`Deserialize`）与 `src/code_gen/emitter.rs`（`CodeEmitter`，锁死 Tab 缩进、仅标签带 `:`、`#` 注释、字符串转义、`(-x)` 保护、无 `[...]`/`{...}` 字面量、无冗余 `_result = null` 与位置/命名参数混用），导出至 `src/code_gen/mod.rs`；`cargo test` 全套件（213 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-11-30 | 文档 | 确定 M2 前端采用 **Tauri v2 + React/TS + Tailwind CSS + React Flow (`@xyflow/react`) + CodeMirror 6** 选型（暂未实施代码），同步更新 `docs/TODO_M2_api_and_compiler.md`、`docs/TODO_M1_graph_kernel.md`、`docs/TODO_M3_macro_lowering.md`、`docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 修正 M1–M3 分阶段 TODO 为「v3 推倒重来架构（不适配 v2.0，均暂未实施）」：重写 `docs/TODO_M1_graph_kernel.md`（纯后端 `CodeAst`/`CodeEmitter` + 单一声明式 `ApiCatalog` + `MissionModule` & `~15` 原语 + 双逃生舱 + JSON v3.0）、`docs/TODO_M2_api_and_compiler.md`（v3 UI 重建）与 `docs/TODO_M3_macro_lowering.md`（任务宏 + AST 降级），同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 完成红队三方审查并落盘 M1–M3 分阶段 TODO（均暂未实施）：创建 `docs/TODO_M1_graph_kernel.md`（细化 M1.1–M1.7 工程计划与 4 PR 批次）、`docs/TODO_M2_api_and_compiler.md`、`docs/TODO_M3_macro_lowering.md`，同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
