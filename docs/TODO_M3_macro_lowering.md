@@ -28,7 +28,7 @@
 - **「场景切换 / 状态触发器」宏**：封装 `_stagechanged` 与高频状态监测样板。
 
 ### M3.3 表达式与代码片段智能辅助
-- 为 `ParamValue::Expr` 与 `RawCode` 增加 `_state.*` 路径、当前 `MissionFlow` 共享变量与 `ApiCatalog` 函数名的自动补全与轻量语法提示。
+- 基于 M2 引入的 **CodeMirror 6** 编辑器扩展，为 `ParamValue::Expr` 与 `RawCode` 提供 `_state.*` 路径、当前 `MissionFlow` 共享变量与 `ApiCatalog` 函数名的自动补全与轻量语法提示。
 
 ---
 

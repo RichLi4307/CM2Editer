@@ -1,42 +1,50 @@
-# M2 阶段规划（v3 推倒重来）：v3 编辑器 UI 重建与任务工作流
+# M2 阶段规划（v3 推倒重来）：Tauri v2 + React Flow 前端重建与任务工作流
 
 > **阶段定位**：M2 / 三阶段推倒重来第二阶段（**暂未实施**，仅保留高层工作包框架）  
 > **前置条件**：[M1 图内核 + 声明式 API + `.code` AST 编译器](TODO_M1_graph_kernel.md) 全部完成验收  
-> **目标状态**：围绕 v3 `MissionModule` 与 `ApiCatalog` 重建桌面编辑器 UI，最大化复用既有视觉令牌与领域选择器资产，将用户交互从“底层 AST 连线”升级为“任务制作器”。
+> **前端技术选型**：**Tauri v2（Rust 后端）+ React / TypeScript + Vite + pnpm + Tailwind CSS + React Flow（`@xyflow/react`）+ CodeMirror 6**（Windows 端复用系统 WebView2）  
+> **目标状态**：围绕 v3 `MissionModule` 与 `ApiCatalog` 构建现代桌面任务制作器，彻底摆脱即时模式 UI（egui）在复杂画布、多行代码编辑、表单焦点与窗口停靠上的局限。
 
 ---
 
-## 1. 阶段目标
+## 1. 阶段目标与技术栈职责划分
 
-1. 在不耦合旧 v2 容器索引的前提下，重建适配 v3 `MissionModule`（`Init` / `MissionFlow` / `Phase` / `Function` / `Listener`）的 `src/app.rs` 状态与画布工作流。
-2. 全面复用已通过审计的高价值 UI 资产：`src/ui/theme.rs`（Design Tokens）、`src/ui/token_widgets.rs`、`ParamTextEdit`、命名空间/坐标/`_state`/条件组合选择器与三语 i18n 基础设施。
-3. 以 `ApiCatalog` 数据驱动节点库与属性面板，彻底淘汰 188 个节点的手写表单特判。
+1. **Rust 后端职责（100% 复用 M1 内核）**：负责 `MissionModule` 状态管理、工程文件读写（JSON v3.0 / `meta.json` / `.code` 导出）、`ApiCatalog` 查询、`GraphValidator::collect_errors` 校验与 `.code` AST 编译，通过 Tauri v2 `#[tauri::command]` IPC 暴露类型安全接口。
+2. **React + TypeScript 前端职责（`frontend/`）**：
+   - 使用 **`@xyflow/react`** 承担顶层阶段流图与阶段内部节点画布（缩放/平移、MiniMap、框选、网格吸附、自定义端口与连线）；
+   - 使用 **CodeMirror 6** 承担 `.code` 语法高亮实时预览以及 `RawCode` / `ParamValue::Expr` 编辑体验；
+   - 复用既有 `assets/` 领域数据（7 个命名空间 JSON、坐标预设、`_state` 树、`CreateCondition` 条件语法与三语 i18n），用 React + Tailwind CSS 重建现代化的悬浮选择器弹窗，告别 `src/ui/` 旧 egui 代码。
 
 ---
 
 ## 2. 核心工作包（高层清单）
 
-### M2.1 应用状态、工程树与 Undo/Redo 重建
-- 重构 `App` 容器选中态与撤销/重做命令栈，支持在 `Init`、各 `MissionFlow` 及其 `Phase`、`Functions`、`Listeners` 之间无缝切换。
-- 重建 `project_tree.rs`：清晰呈现工程内的任务流（`MissionFlow`）、阶段（`Phase`）、函数库与监听器，支持新建/重命名/删除与跨文件标签跳转提示。
+### M2.1 Tauri v2 壳与 Rust IPC 桥接层
+- 初始化 Tauri v2 应用骨架与 `frontend/`（React + TypeScript + Vite + pnpm + Tailwind CSS）。
+- 定义清晰的 Tauri IPC Command 与前端 TypeScript 类型契约：工程新建/打开/保存/导出、`MissionModule` 读写、`ApiCatalog` 元数据加载、`assets/` 命名空间/坐标/翻译加载、`GraphValidator` 诊断与实时 `.code` 生成。
 
-### M2.2 顶层任务阶段流视图（Phase Graph）+ 阶段内部流图画布
-- 为 `MissionFlow` 提供宏观阶段状态机视图：展示各 `PhaseBlock` 与 `Goto` 流转关系，以及任务级共享变量/面板对象声明区。
-- 双击阶段进入内部流图编辑；画布适配精简后的 `NodeKind`（含 `If.out_next`、动态分支、内联表达式标记与 `RawCode` 代码块节点）。
+### M2.2 React Flow 顶层阶段流视图（Phase Graph）+ 阶段内部节点画布
+- 左侧工程树管理 `Init`、各 `MissionFlow` 及其 `Phases`、`Functions`、`Listeners` 与工程文件切换。
+- 主工作区基于 `@xyflow/react` 实现：
+  - **顶层阶段流视图**：直观展示 `MissionFlow` 内各 `PhaseBlock` 的 `Goto` 流转与任务级共享变量/对象；
+  - **内部流图画布**：编辑单阶段/函数/监听器的结构化节点流（含 `If.out_next`、动态分支、`SpawnThread`/`SpawnListener`、`RawCode` 等），配套前端撤销/重做命令栈。
 
-### M2.3 数据驱动节点库与三态参数属性面板
-- 节点库分类与搜索直接读取 `ApiCatalog`（支持按场景分类、对象方法、最近使用与收藏）。
+### M2.3 数据驱动节点库、三态属性面板与领域选择器
+- 节点库分类、模糊搜索、最近使用与收藏列表直接由 M1 `ApiCatalog` 动态生成，不再硬编码 188 个节点面板。
 - 属性面板参数编辑器统一支持 **「常量 / Data 连线 / 内联表达式 `Expr`」** 三态切换：
-  - 常量模式自动挂载既有的 `namespace_picker`、`coordinate_picker`、`state_picker`、`condition_editor` 与枚举下拉；
-  - `Expr` 模式通过 `ParamTextEdit` 输入单行 `.code` 表达式；
-  - `RawCode` 节点提供多行代码编辑框。
+  - 常量模式自动挂接重建后的现代化领域弹窗（服装/玩具/外观命名空间选择器、场景坐标选择器、`_state` 路径探针、`CreateCondition` 组合表达式构造器与枚举下拉）；
+  - `Expr` 模式内嵌单行表达式编辑；`RawCode` 节点内嵌 CodeMirror 6 多行代码区。
 
-### M2.4 实时 `.code` 预览、v3.0 JSON 预览与验证反馈面板
-- 底部面板直接接入 M1 的 `lower_module_to_ast` + `CodeEmitter` 与 `GraphValidator::collect_errors`，实时预览干净合法的 `.code` 输出及跨文件错误诊断。
+### M2.4 CodeMirror 6 集成与底部诊断/预览面板
+- 底部可折叠多标签/分栏面板集成 **CodeMirror 6**：
+  - `.code` 实时预览（自定义 `.code` 词法高亮、行号、只读与快捷复制）；
+  - v3.0 JSON 预览；
+  - `GraphValidator` 批量错误与跨文件引用诊断列表（点击跳转定位到对应容器/节点）。
 
 ---
 
 ## 3. 验收门槛
 
-- 可全程通过 GUI 完成一个多阶段任务的创建、编辑、保存（JSON v3.0）、加载与 `.code` 导出；
-- `no_bare_color32_outside_theme` 颜色守卫、`all_static_i18n_keys_exist_in_three_languages` 三语守卫、`cargo test` 与 `cargo clippy --lib` 全部通过。
+- 可全程通过 Tauri v2 桌面端完成多阶段任务的创建、编辑、保存（JSON v3.0）、加载与 `.code` 导出；
+- Rust 后端 `cargo test` & `cargo clippy --lib` 0 warnings；
+- 前端 TypeScript 类型检查（`tsc --noEmit`）与 Vite 生产构建通过，Tauri 桌面打包可正常启动与调用后端命令。

@@ -15,17 +15,17 @@
 | **推倒重写** | `src/api/{definitions,method_registry,registry}.rs` | 废除 2,638 行手写节点定义与 608 行独立方法注册表，合并为单一声明式 `ApiCatalog`（以 `docs/documentation.html` 为唯一依据） |
 | **推倒重写** | `src/serializer/json.rs` | 直接启用 JSON **`version: "3.0"`**，不保留 v1/v2 迁移包袱 |
 | **推倒重写** | `src/code_gen/generator.rs` | 废除 3,251 行字符串拼接与非确定性 `find_join_node_many`，新建 `.code` AST + 权威发射器 + 声明式降级编译器 |
-| **保留复用** | `assets/` | 保留思源黑体、7 个命名空间 JSON、坐标预设与 `assets/i18n/{zh,en,ja}.json` 基础设施 |
-| **保留复用** | `src/ui/theme.rs`、`src/ui/token_widgets.rs` | 保留 Design Tokens、`TokenButton`/`TokenComboBox` 及颜色守卫测试 |
-| **保留复用** | `src/ui/panels/{param_text_edit,namespace_picker,coordinate_picker,state_picker,condition_editor}.rs` | 保留全部领域可视化选择器与焦点安全文本组件（M2 直接挂载到 v3 UI） |
+| **保留复用** | `assets/` | 保留思源黑体、7 个命名空间 JSON、坐标预设与 `assets/i18n/{zh,en,ja}.json` 领域数据资产（M2 由 Tauri IPC 暴露给 React 前端） |
+| **参考留档** | `src/ui/`（旧 egui 界面与选择器） | M2 前端已选定 **Tauri v2 + React/TS + React Flow + CodeMirror 6**，旧 `src/ui/`（含 `theme.rs`、领域选择器等）仅作为交互逻辑与视觉参考，不再作为 v3 主框架依赖 |
 | **保留复用** | `src/error.rs`、`src/settings.rs`、`src/code_gen/formatter.rs` | 保留错误类型、用户设置持久化与 Tab 缩进格式化器 |
 
 ### 1.2 M1 核心策略：纯后端内核先行（零 UI 耦合）
 
 - M1 聚焦**抽象层 → 契约层 → 序列化 v3.0 → `.code` AST 编译器 → 多文件工程符号表**，在独立纯后端测试闭环下一次性做对并用黄金快照测试锁死，避免旧 `src/app.rs` 与 UI 面板的耦合拖累内核重构进度。
+- **IPC 契约友好性**：M1 暴露的核心模型（`MissionModule`、`ApiCatalog`、`FlowError`、工程树/符号状态）全部保持 `serde::Serialize`/`Deserialize` 友好，便于 M2 直接作为 Tauri v2 `#[tauri::command]` 前后端通信契约。
 - **M1 不做（Out of Scope）**：
   - 不适配 v2.0 JSON 或旧工程迁移；
-  - 不重写 egui 画布、工程树、属性面板等前端 UI（留 **M2**）；
+  - 不搭建 Tauri v2 / React 前端（留 **M2**）；
   - 不实现高层任务宏积木的降级展开（留 **M3**，仅在 `NodeKind` 中预留 `Macro` 扩展位）。
 
 ---

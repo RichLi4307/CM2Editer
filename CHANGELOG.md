@@ -8,10 +8,10 @@
 
 ### 文档（v3 推倒重来分阶段规划）
 
-- **修正三阶段 TODO 为「v3 推倒重来架构（不适配 v2.0，均暂未实施）」**：
-  - `docs/TODO_M1_graph_kernel.md`：重写 **M1 图内核 + 声明式 API + `.code` AST 编译器**工程计划（废除 v2 `ContainerGraph`、188 变体 `NodeType`、双轨 `definitions`/`method_registry` 与字符串拼接 `generator.rs`，保留 `assets/`、`theme`、领域选择器与 `formatter`；纯后端分 5 步构建 `CodeAst`/`CodeEmitter`、单一声明式 `ApiCatalog`、`MissionModule` + `~15` 核心原语、双逃生舱、JSON v3.0、多文件符号表与黄金快照测试）。
-  - `docs/TODO_M2_api_and_compiler.md`：调整为 **M2 v3 编辑器 UI 重建与任务工作流**高层框架（`App`/工程树重建、阶段流视图、数据驱动节点库与三态属性面板）。
-  - `docs/TODO_M3_macro_lowering.md`：调整为 **M3 高层任务宏积木 + AST 降级编译**高层框架（基于 `NodeKind::Macro` 与 `CodeAst` 管线）。
+- **确定 M2 前端选型并修正三阶段 TODO（均暂未实施）**：
+  - `docs/TODO_M2_api_and_compiler.md`：确定 **M2** 采用 **Tauri v2（Rust 后端）+ React / TypeScript + Vite + pnpm + Tailwind CSS + React Flow（`@xyflow/react`）+ CodeMirror 6**，告别 egui 即时模式局限；规划 Tauri IPC 桥接、阶段流与节点画布、数据驱动三态属性面板（复用 `assets/` 领域选择器数据）与 CodeMirror 6 预览/编辑集成。
+  - `docs/TODO_M1_graph_kernel.md`：同步调整 M1 复用清单（旧 `src/ui/` 仅作交互参考，核心复用 `assets/` 数据与 Rust 后端工具），补充 M1 数据模型 `Serialize`/`Deserialize` IPC 契约约束；重写 **M1 图内核 + 声明式 API + `.code` AST 编译器**工程计划（纯后端分 5 步构建 `CodeAst`/`CodeEmitter`、单一声明式 `ApiCatalog`、`MissionModule` & `~15` 核心原语、双逃生舱、JSON v3.0、多文件符号表与黄金快照测试）。
+  - `docs/TODO_M3_macro_lowering.md`：明确 M3.3 基于 **CodeMirror 6** 提供 `_state.*` 与 `ApiCatalog` 智能补全。
 - **更新 `docs/TODO.md`**：同步更新三阶段路线索引并追加工作日志。
 
 ### 文档（.code DSL 语义纠偏）
