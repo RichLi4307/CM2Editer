@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### 文档（M1–M3 分阶段重构规划）
+
+- **落盘三份分阶段 TODO 文档（均暂未实施）**：
+  - `docs/TODO_M1_graph_kernel.md`：**M1 图内核止血 + 逃生舱**完整工程计划（含 M1.1–M1.7 分模块设计、4 个 PR 批次与验收测试清单：扁平三区容器 + `EventListener`、修复 `entry_node_id`/合法标识符/`check_no_cycles`、`If.out_next` 替代 `find_join_node_many`、`ParamValue::Expr` 与 `RawCode` 双逃生舱、补齐 `ListenerContainer` 标签体生成及最小 UI 联动）。
+  - `docs/TODO_M2_api_and_compiler.md`：**M2 声明式 API 契约 + 编译器 P0 修复**高层框架（声明式 `ApiCatalog`/`ArgStyle`、重写 `method_registry.rs`、修复字面量与全部 P0 代码生成错误、跨文件校验与黄金快照测试）。
+  - `docs/TODO_M3_macro_lowering.md`：**M3 高层任务宏积木 + 编译降级（Lowering）**高层框架（宏降级管线、修复 `Wait`/`WaitForEvent`/`ForeachNode` 假原生节点、新增高频任务宏积木及领域可视化增强）。
+- **更新 `docs/TODO.md`**：将代码与图模型纠偏待办升级为 M1–M3 分阶段索引，并追加工作日志。
+
 ### 文档（.code DSL 语义纠偏）
 
 - **备份与归档**：创建 Git 备份标签 `backup/pre-dsl-doc-fix-20261130`，并将旧版 `docs/code_api_reference.md` 归档至 `docs/archive/code_api_reference_20261130_v1.md`。

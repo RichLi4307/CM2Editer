@@ -51,12 +51,10 @@
   8. [ ] 同步更新 `docs/node_types.md`：新增 A 类节点表格、更新分类、说明生命周期用法。
   9. [ ] 同步更新 `docs/analysis_mission_panel_workflows.md`：标记已修复项。
   10. [ ] `cargo test` 全绿后提交。
-- [ ] **`.code` 代码生成器与 API 契约 P0 纠偏**：基于 2026-11-30 官方文档与 112 个真实示例审计结果，专项修复代码生成与图模型底层语义偏差（本次仅先修正文档，暂未改源码）：
-  1. [ ] **位置参数 vs 命名参数**：为参数定义/代码生成器补充位置参数元数据，修复约 80+ 个 B 类节点强制输出 `key=value` 导致 `_args` 拿不到参数的致命问题，并对齐 `CreateMessengerChat` / `DropItem` / `CreateInteractArea` / `PlaySoundEffect` / `CreateList` / `Format` / `ListInsert` / `ListRemove` / `NPCWarp` / `NPCAddWaypoint` / `CallMethod` / `Goto` / `CallFunction` 签名。
-  2. [ ] **非法字面量与 Vector 索引**：修复 `format_literal` 与 `MakeVector`/`GetPosition`/`BreakVector`/`CreateArea`，淘汰非法 `[...]` / `{...}` 字面量及 `[0]/[1]/[2]` 索引，改用 `CreateList(...)` / `Vector(...)` / `Quaternion(...)` / `Color(...)` 与 `.x/.y/.z`，并正确转义字符串引号与换行。
-  3. [ ] **捏造 API 与方法注册表**：清理或重写非官方内置节点（`Wait`/`WaitForEvent`/`WaitForThread`/`ForeachNode`）及 `src/api/method_registry.rs` 中 25+ 个不存在的方法（含 9 个对象的 `.Destroy()`）。
-  4. [ ] **表达式与控制流语义**：修正 `CheckCosplay`（`_state.Cosplay["<id>"] == true`）、`CheckEquipment`（`_state.AdultToys.X == true`）、`Return`（`return [expr]` 与 Data 连线）、`CheckCondition` / `GetPosition.out_stage` / `Goto.out_label` 引号处理，以及 `find_join_node_many` 非确定性问题。
-  5. [ ] **容器与作用域模型**：补齐 `ListenerContainer` 标签体生成与合法默认标识符、修复 `entry_node_id()` 忽略无 `out_flow` 终止节点（`Return`）的缺陷、支持嵌套标签作用域与仅线程入口写 `thread = _this`、补齐跨线程标签名与标识符校验。
+- [ ] **三阶段架构与编译器纠偏路线（均暂未实施）**：经红队从 `.code` 表达力上限、非程序员新手 UX 与编译器架构复杂度三方压力测试，重构拆分为以下三份分阶段 TODO（其中 **M1 工程计划已细化**，待确认后启动）：
+  1. [ ] **M1 — 图内核止血 + 逃生舱**（[详细工程计划](TODO_M1_graph_kernel.md)）：扁平三区容器（`top_level`/`functions`/`threads` + `EventListener`）、修 `entry_node_id`/`check_no_cycles`/合法标识符校验、`If.out_next` 替代 `find_join_node_many`、`ParamValue::Expr` 与 `RawCode` 双逃生舱、补全 `ListenerContainer` 代码体、最小 UI 联动（分 4 个 PR 推进）。
+  2. [ ] **M2 — 声明式 API 契约 + 编译器 P0 修复**（[阶段框架 TODO](TODO_M2_api_and_compiler.md)）：冻结底层原子节点扩张，引入声明式 `ApiCatalog` 与 `ArgStyle`（位置/命名/可变参数），重写 `method_registry.rs` 清除捏造方法与 `.Destroy()`，修复 `format_literal` / `.x/.y/.z` / `CheckCosplay` / `CheckEquipment` / `Return` / `Goto` 等全部 P0 生成错误及跨文件工程校验。
+  3. [ ] **M3 — 高层任务宏积木 + 编译降级（Lowering）**（[阶段框架 TODO](TODO_M3_macro_lowering.md)）：引入宏降级管线，将 `Wait` / `WaitForEvent` / `ForeachNode` 编译展开为合法原生 `.code`，新增高频任务宏积木（区域持续达标进度条、聊天按钮分支等），强化可视化领域选择器与阶段流视图。
 
 ---
 
@@ -122,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-11-30 | 文档 | 完成红队三方审查并落盘 M1–M3 分阶段 TODO（均暂未实施）：创建 `docs/TODO_M1_graph_kernel.md`（细化 M1.1–M1.7 工程计划与 4 PR 批次）、`docs/TODO_M2_api_and_compiler.md`、`docs/TODO_M3_macro_lowering.md`，同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 依据 `docs/documentation.html` 与 112 个真实 `.code` 示例，全面纠偏本地 DSL 文档语义误解：备份标签 `backup/pre-dsl-doc-fix-20261130`，归档 `docs/archive/code_api_reference_20261130_v1.md`，重写 `docs/code_api_reference.md`，修复 `docs/kb/` 斜体乱码，并同步修正 `AGENTS.md`、`docs/json_schema.md`、`docs/architecture_evaluation.md`、`docs/node_types.md`、`docs/syntax_coverage.md`、`docs/if_condition_design.md`、`docs/tutorial_make_code.md`；在 TODO 新增代码生成器与 API 契约 P0 纠偏待办 | 已完成 |
 | 2026-07-23 | 修复 | 工程文件树底部按钮固定，禁止溢出左栏：`project_tree.rs` 将三个按钮移出 `ScrollArea` 并固定底部；`app.rs` 调整左栏高度分配优先级，工程树最小高度 220，节点库可压缩 | 已完成 |
 | 2026-07-23 | 修复 | 节点悬停描述 Tooltip 改为仅标题栏悬停且 0.5s 延迟后触发，避免移动鼠标时频繁弹出；`app.rs` 新增 `hovered_node_id` / `hovered_node_start` | 已完成 |
