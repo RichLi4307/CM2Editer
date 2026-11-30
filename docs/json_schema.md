@@ -97,7 +97,7 @@
 
 - `auto_start: true` 的线程生成顶层语句：`variable_name = CreateThread("first_label_name")`。
 - `auto_start: false` 的线程不生成顶层语句，仅由 `CreateThread` 节点运行时创建。
-- 线程内所有标签共享同一个 `_this` 作用域。
+- `.code` 中 `_this` 指向当前线程对象，但 `thread.Goto` 切换同级标签时会**销毁旧同级上下文**；仅**嵌套在线程主标签内**的子标签能共享父级局部变量（注：当前 v2.0 架构设计预留了跨标签 `Data` 边语义，但现阶段实现中 `edges` 归属单个容器且验证器暂不支持跨容器连边）。
 
 ---
 
@@ -132,6 +132,8 @@
 }
 ```
 
+> **注：** 上例中 `Log` 的 `"message"` 仅作编辑器 JSON 参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
+
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `id` | string | 唯一标识符 |
@@ -145,9 +147,9 @@
 ### 重要约束
 
 - `Flow` 边只能连接同一 `LabelContainer` 内的节点。
-- `Data` 边可以连接同一 `ThreadContainer` 内不同 `LabelContainer` 的节点（用于标签参数和返回值引用）。
+- `Data` 边在设计上预留了连接同一 `ThreadContainer` 内不同 `LabelContainer` 节点的语义（用于标签参数和返回值引用；注：在 `.code` 中仅嵌套子标签能共享父级局部变量，且现阶段实现中 `edges` 归属单个容器，验证器暂不支持跨容器连边）。
 - 标签名在同一 `ThreadContainer` 内必须唯一。
-- 标签结束时如果没有显式 `Return`，自动生成 `_result = null`。
+- 官方 `.code` 中未显式设置返回值时 `_result` 默认为 `null`，无需在每个标签末尾冗余生成 `_result = null`（支持通过 `return [expr]` 提前退出函数）。
 
 ### 标签参数签名
 
@@ -191,9 +193,9 @@
 
 ### 代码生成规则
 
-- `listener`: `var_check_status_listener = CreateListener("check_status")`
-- `local_listener`: `var_check_status_listener = CreateListenerLocal("check_status")`
-- 监听器回调体与标签体结构相同，每帧/每秒被调用。
+- `listener`: `var_check_status_listener = CreateListener("check_status")` — 绑定**标签定义处**作用域，生命周期由**引用计数**决定（引用归零时销毁）。
+- `local_listener`: `var_check_status_listener = CreateListenerLocal("check_status")` — 绑定**调用处**作用域，当父作用域销毁时会被**强制销毁**（即使仍有外部引用）。
+- 监听器回调体与标签体结构相同，**每帧被调用**。
 
 ---
 
@@ -217,6 +219,8 @@
   "category": "General"
 }
 ```
+
+> **注：** 上例中 `Log` 的 `"message"` 仅作编辑器 JSON 参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -294,7 +298,7 @@ v2.0 中不再包含以下节点：
 
 ### Data 边约束
 
-- 可以跨 `LabelContainer` 连接（用于引用其他标签的输出）。
+- 架构设计上预留了跨 `LabelContainer` 连接的语义（用于引用其他标签的输出或父级嵌套标签的变量；注：现阶段实现中 `edges` 归属单个容器且验证器暂不支持跨容器连边）。
 - 一个 Data 输入端口只能有一条入边。
 - 一个 Data 输出端口可以有多条出边。
 
@@ -360,8 +364,9 @@ var_main_thread = CreateThread("main")
 main:
     thread = _this
     Log("Hello from main")
-    _result = null
 ```
+
+> **注：** 上例 JSON 中 `Log` 的 `"message"` 为当前编辑器参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
 
 ---
 

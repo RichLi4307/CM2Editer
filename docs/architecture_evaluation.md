@@ -80,7 +80,7 @@ CM2Editer 是一个节点式流编辑器，目标输出是 Custom Missions 2 的
 
 ### 3.1 执行模型：模块加载与顶层语句
 
-当 CM2 加载任务时，所有 `.code` 文件按文件名排序合并为一个脚本，然后执行顶层语句。典型的顶层结构：
+当 CM2 加载任务时，所有 `.code` 文件会合并为一个脚本（官方说明可能按字母序，但不应依赖文件顺序），然后执行顶层语句。典型的顶层结构：
 
 ```code
 var_main_thread = CreateThread("main")
@@ -96,12 +96,11 @@ step1:
 check_loop:
     if _state.Futanari
         thread.Goto("step2")
-    _result = null
 ```
 
 关键点：
 
-- 只有被顶层 `CreateThread("label")` 显式启动的标签才会在模块加载时执行一次。
+- 模块加载时**顶层语句本身即可直接按顺序执行**（如变量初始化、创建区域、直接调用函数），`CreateThread("label")` 则用于启动独立线程并立即执行其入口标签一次。
 - `main:` 不是特殊入口，只是一个约定俗成的顶层线程标签。
 - 标签内部按顺序执行语句；结束时不自动循环，只是返回 `_result`（默认为 `null`）。
 
@@ -111,7 +110,7 @@ check_loop:
 |------|---------|---------|--------|
 | 函数 | `labelname(args)` | 一次 | 新子作用域，继承父作用域 |
 | 线程入口 | `CreateThread("label")` | 一次（创建时），之后由 `Goto` 切换 | 同一线程实例，`Goto` 时旧上下文销毁 |
-| 监听器回调 | `CreateListener("label")` / `CreateListenerLocal("label")` | 每帧/每秒 | 捕获创建时的作用域 |
+| 监听器回调 | `CreateListener("label")` / `CreateListenerLocal("label")` | 每帧 | `CreateListener` 绑定标签定义处作用域；`CreateListenerLocal` 绑定调用处作用域 |
 
 > **官方文档**："Labels are used to create custom functions and as entrypoints for threads."（`documentation.html`）
 > **中文参考**："每个 `.code` 文件按文件名排序合并"（`code_api_reference.md`）
@@ -121,9 +120,9 @@ check_loop:
 | 特性 | `CreateThread` | `CreateListener` | `CreateListenerLocal` |
 |------|----------------|------------------|------------------------|
 | 父作用域 | 调用处作用域 | 标签**定义处**作用域 | 函数**调用处**作用域 |
-| 生命周期 | 线程对象存活则上下文存活 | 定义处作用域存活则存活 | 调用处作用域存活则存活 |
-| 执行频率 | 创建时执行一次，之后由 `Goto` 触发 | 每帧/每秒执行 | 每帧/每秒执行 |
-| 返回值 | `_result` | `_result`（每帧都返回） | `_result` |
+| 生命周期 | 引用计数归零时销毁（`Goto` 切换会销毁旧同级上下文） | 由**引用计数**决定（引用归零时销毁，并非“定义处存活则存活”） | 绑定**调用处**作用域，父作用域销毁时**强制销毁**（即使仍有引用） |
+| 执行频率 | 创建时执行一次，之后由 `Goto` 触发（下一帧生效） | **每帧**执行 | **每帧**执行 |
+| 返回值 | `Object` 句柄（线程对象） | `Object` 句柄（监听器对象） | `Object` 句柄（局部监听器对象） |
 
 > **官方文档**："CreateListener creates the listener within the scope where the code is defined. CreateListenerLocal creates the listener within the scope where you called the function."（`documentation.html`）
 
@@ -159,7 +158,7 @@ function1:
 
 ### 3.6 多文件合并
 
-所有 `.code` 文件按文件名排序合并，标签在所有文件间共享命名空间。这意味着：
+所有 `.code` 文件会合并为单个脚本（官方说明可能按字母序，但不应依赖文件顺序），标签在所有文件间共享命名空间。这意味着：
 
 - 跨文件标签名必须唯一（或有意覆盖）。
 - 线程由每个 `CreateThread` 调用独立创建，与文件无关。
@@ -204,7 +203,7 @@ function1:
 
 - 无法直观区分线程体、监听器体和普通函数体。
 - 代码生成器必须用 BFS 可达性启发式来推断监听器子标签（`compute_child_labels`），这是脆弱且不可靠的。
-- `WaitForThread` / `DestroyListener` 被归类为 `Objects`，但它们是生命周期/同步操作。
+- 编辑器当前将 `WaitForThread` / `DestroyListener` 归类为 `Objects`，设计上属生命周期/同步操作；⚠️ **官方语义纠偏**：官方 `.code` 中不存在 `WaitForThread`（或 `WaitForFinish`）与 `DestroyListener`，线程与监听器均无同步阻塞或显式销毁方法，对象销毁依赖引用计数归零（置 `null` 或上下文退出）。
 
 ### 4.5 节点分类按 API 表面而非语言概念
 
@@ -222,7 +221,7 @@ function1:
 - 为每个非监听器标签生成顶层 `CreateThread`，导致 `tests/fixtures/example_npc_type.code` 这种双重创建模式。
 - `Goto` 生成 `thread.Goto(...)`，但从不定义 `thread` 变量。
 - 用 Flow 边可达性推断标签归属，而不是显式容器。
-- `ForeachNode` 被当作 Flow 节点，但 `.code` 中 `Foreach(list, thread)` 是函数调用。
+- `ForeachNode` 被当作 Flow 节点，而 `Foreach(list, thread)` 也并非 `.code` 官方内置函数（源自社区模组 *Lilith's Fun* 的用户脚本库）；官方 `.code` 原生循环原语为 `for x in list` 与 `while`。
 
 ---
 
@@ -245,8 +244,8 @@ function1:
 |------|------|------|
 | **线程（Thread）** | 圆角矩形/面板 | 并发作用域，包含多个标签和监听器 |
 | **标签（Label）** | 左侧入口钉 | 命名入口点，可双击展开内部流图 |
-| **监听器（Listener）** | 带循环图标的入口钉 | 每帧/每秒触发 |
-| **Wait/Delay** | 带时钟图标的节点 | 延迟输出，不阻塞其他线程 |
+| **监听器（Listener）** | 带循环图标的入口钉 | 每帧触发 |
+| **Wait/Delay（编辑器语法糖）** | 带时钟图标的节点 | 延迟输出，不阻塞其他线程（官方 `.code` 无 `Wait` 原语，需展开为 `Listener + _timediff + Goto`） |
 | **状态（State）** | 大状态节点 | 用于互斥模式（如 Idle/Combat） |
 | **函数/子图** | 可折叠节点 | 同步辅助函数，可含输入/输出 |
 | **Group/Comment** | 彩色区域 | 编辑器专用，无运行时语义 |
@@ -275,7 +274,7 @@ CM2Editer file (.code.json)
 
 | 分类 | 成员 |
 |------|------|
-| **Threading & Concurrency** | `CreateThread`, `CreateListener`, `CreateListenerLocal`, `WaitForThread`, `Wait`, `WaitForEvent`, `DestroyListener` |
+| **Threading & Concurrency** | `CreateThread`, `CreateListener`, `CreateListenerLocal`（另注：当前设计草案中的 `WaitForThread`, `Wait`, `WaitForEvent`, `DestroyListener` 在官方 `.code` 中**均不存在**） |
 | **Control Flow** | `If`, `While`, `For`, `Break`, `Return`, `Goto` |
 | **Variables & Globals** | `Global`, `Local`, `GetSave`, `GetTime`, `GetTimeDiff`, `GetSettings`, `GetMod`, `GetMods`, `GetCurrentThread`, `GetStateBool`, `GetStateNumber` |
 | **Literals** | `Boolean`, `NumberConstant`, `StringConstant`, `Color` |
@@ -285,6 +284,8 @@ CM2Editer file (.code.json)
 | **Objects** | `CreateArea`, `CreateNPC`, `CreateGallery`, `CreateMessengerChat`, `CreateCondition` 等 |
 | **String / File / List** | 字符串操作、文件操作、列表操作 |
 | **Editor-only** | `Meta`, `Comment`, `Group` |
+
+> **官方语义纠偏**：`Wait`、`WaitForEvent`、`WaitForThread`（`WaitForFinish`）与 `DestroyListener` 在官方 `.code` 中均**不存在**（`.code` 无同步阻塞原语，延时依赖 `Listener + _timediff + Goto`，对象销毁依赖引用计数归零）；编辑器中若保留此类高层语法糖节点，未来必须编译展开为原生 `.code` 结构，不可直接输出不存在的 API。
 
 ### 5.5 代码生成方式变化
 
@@ -340,7 +341,7 @@ CM2Editer file (.code.json)
 | 用户学习成本 | 新容器概念比当前流程图更复杂 | 提供清晰的教程和可视化区分 | 待决策 |
 | 状态机与线程边界 | `.code` 没有显式状态机，需要决定是否引入 | 可选 `State Machine` 容器，不强制 | 待决策 |
 | 多文件标签冲突 | 合并后标签名冲突仍可能 | 编辑器提供跨文件标签检查和命名空间提示 | 待决策 |
-| `Foreach` 语义 | `.code` 中 `Foreach` 是函数调用，不是循环节点 | 新节点分类中明确为函数/对象操作 | 待决策 |
+| `Foreach` 语义 | `Foreach` 并非 `.code` 官方内置函数（源自社区模组 *Lilith's Fun* 用户脚本库）；官方循环原语是 `for x in list` 与 `while` | 需与原生 `for x in list` 语法对齐，避免将第三方模组辅助函数当作官方 API | 待决策 |
 | Listener 频率 | 官方文档与中文参考对频率描述不一致 | 以官方英文文档为准（every frame） | 待确认 |
 | 自定义变量 | 当前没有通用的变量赋值节点 | 引入 `Set Variable` / `Variable` 数据节点 | 待决策 |
 
@@ -372,7 +373,7 @@ CM2Editer 的当前架构是围绕 **"流程图转代码块"** 的直觉构建�
 |------|-------------|-------------------|
 | **Label（标签）** | 命名代码块，可作为函数/线程入口/监听器回调 | 被 `Label` 节点 + `graph.labels` + 字符串参数三重表示 |
 | **Thread（线程）** | `CreateThread` 创建的运行时对象，执行标签体 | 没有视觉容器，与标签体只有字符串关联 |
-| **Listener（监听器）** | 每帧/每秒调用标签的循环 | 没有视觉容器，子标签归属靠 BFS 启发式推断 |
+| **Listener（监听器）** | 每帧调用标签的循环 | 没有视觉容器，子标签归属靠 BFS 启发式推断 |
 | **ListenerLocal（局部监听器）** | 绑定到调用处作用域的监听器 | 与 `CreateListener` 的作用域差异无法在图中表达 |
 | **`_this`** | 当前线程引用 | 只能通过 `GetCurrentThread` 节点获取，无自动作用域绑定 |
 | **`_result`** | 标签返回值 | 由 `Return` 节点生成，但每个标签末尾自动追加 `_result = null` 是噪音 |

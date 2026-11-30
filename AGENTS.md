@@ -179,7 +179,7 @@ CM2Editer/
 
 - **ThreadContainer（线程容器）**：一个 `.code` 顶层线程，包含若干标签和监听器。代码中生成 `var_name = CreateThread("label")`。
 - **LabelContainer（标签容器）**：线程内的命名代码块，类似函数/入口点。例：`main:`, `m1:`。同一容器内的 `Flow` 边仅表示顺序执行。
-- **ListenerContainer（监听器容器）**：每帧或每秒调用一个标签的循环。代码中生成 `var_name = CreateListener("label")` 或 `CreateListenerLocal("label")`。
+- **ListenerContainer（监听器容器）**：**每帧**调用一个标签的循环。代码中生成 `var_name = CreateListener("label")` 或 `CreateListenerLocal("label")`。
 - **Goto 跳转**：同一 `ThreadContainer` 内通过 `thread.Goto("label")` 切换执行位置。
 - **全局状态 `_state`**：只读，每帧更新，包含玩家位置、NPC、物品等。
 - **事件系统**：`SetEvent("name", data)` / `GetEvent("name")` 跨帧通信。
@@ -191,7 +191,7 @@ CM2Editer/
 - 保留反序列化兼容，加载旧工程时自动迁移提示。
 - 旧 JSON v1.x 与新版 v2.0 不兼容，需通过迁移脚本转换。
 
-### 2.2 数据类型
+### 2.3 数据类型
 
 只有 5 种基本类型：
 
@@ -201,7 +201,7 @@ CM2Editer/
 - `List`（键值对集合，索引自动转字符串）
 - `Object`（游戏对象引用，如 Thread、Area、NPC）
 
-### 2.3 节点 = 函数调用
+### 2.4 节点 = 函数调用
 
 编辑器中的每个方块 = 文档中的一个函数调用或控制结构。
 
@@ -324,8 +324,8 @@ MyMission/
 └── Images/                      # 可选：图片资源
 ```
 
-- `meta.json` 必须存在，定义多语言 `title`/`description` 和 `settings` 菜单；设置值通过全局变量 `_settings` 在代码中读取。
-- 项目可拆分为多个 `.code` 文件，游戏加载时按字母顺序合并，因此跨文件标签/跳转必须可解析。
+- 对 CM2 游戏加载器而言 `meta.json` 是可选文件；CM2Editer 工程默认创建并维护 `meta.json`，定义多语言 `title`/`description` 和 `settings` 菜单；设置值通过全局变量 `_settings` 在代码中读取。
+- 项目可拆分为多个 `.code` 文件，游戏加载时会将所有 `.code` 合并为单个脚本（合并顺序可能按字母序，但官方要求不应依赖合并顺序）；所有文件共享同一全局标签命名空间，跨文件标签/跳转必须可解析。
 - 编辑器内部使用 `.json` 文件保存每个 `.code` 对应的节点图（每个 `.code` 对应一个 Graph），并与工程文件夹一起保存/加载。
 - 新建/打开工程时必须选择项目文件夹并命名，不再使用单一文件对话框。
 
@@ -425,16 +425,19 @@ ParamTextEdit::show(ui, key, value, "占位提示")
 
 1. **不要假设节点有固定数量端口** — 某些节点（如 `Format`）支持可变参数，端口定义需由 `api::definitions` 动态生成
 2. **List 类型既是数组也是字典** — 内部键始终为字符串，整数索引自动转换；遍历时注意 `Count()` 与键集合的区别
-3. **Goto 不是函数调用** — 它是状态跳转，不产生新作用域（除非用 Thread）
+3. **Goto 不是函数调用** — 它是**下一帧生效**的状态跳转，切换时会**销毁旧同级上下文及其对象引用**（不会立刻中止当前块剩余语句）；跨标签保留状态需依赖父级（嵌套）标签或全局作用域
 4. **Listener 每帧运行** — 生成代码时不能把它展开成普通循环，必须保留事件监听语义
 5. **`_state` 只读** — 编辑器中不应提供修改 `_state` 的节点，只提供读取节点
 6. **参数引用 vs 常量** — 端口连接 = 动态传值；`params` = 编译期常量。两者在 JSON 中格式不同
-7. **线程作用域隔离** — 不同 `ThreadContainer` 中的同名变量互不影响；跨线程通信需使用 `SetEvent` / `GetEvent`
+7. **同项目线程共享父/全局作用域** — 同一项目的多个线程**共享顶层/全局作用域变量**，且可通过 `otherThread.SubLabel()` 互相调用；普通赋值 `x = v` 在子作用域会向上透写外层已有同名变量（遮蔽需靠命名参数或 `Local()`）。`SetEvent` / `GetEvent` 主要用于**跨项目/跨 Mod** 通信
 8. **NodeType 与字符串必须一致** — 序列化后的 `type` 字段必须与 `NodeType` 的 `PascalCase` 名称完全匹配
 9. **Flow 边仅限容器内部** — `Flow` 边只能在同一 `LabelContainer` / `ListenerContainer` 内表示顺序；跨容器关系用名称引用或 `Data` 边表达
 10. **保存前验证** — 导出 JSON 或 `.code` 前必须调用 `GraphValidator::validate` 并处理所有错误
 11. **特殊节点不参与代码生成** — `Meta` / `Comment` / `Group` 只用于编辑期元数据或视觉组织，验证器应允许其存在，但跳过拓扑排序与代码生成路径
 12. **不要把旧 `Start`/`Label` 节点带入新图** — 新工程中应使用 `ThreadContainer` / `LabelContainer` 的入口钉
+13. **位置参数与命名参数分离** — C# 引擎把位置参数放入 `_args`、命名参数直接按名绑定（不进 `_args`）；官方签名中未写 `name = ` 的参数必须按位置传参，不可擅自加上 `key=`
+14. **无数组/字典字面量，注释仅 `#`** — `.code` 不支持 `[...]` 或 `{...}` 字面量（列表/向量/颜色必须用 `CreateList(...)` / `Vector(...)` / `Quaternion(...)` / `Color(...)`）；注释符号为 `#`，`//` 是整数除法运算符
+15. **官方无阻塞原语与 `.Destroy()` 方法** — `.code` 不存在 `Wait` / `WaitForEvent` / `Thread.WaitForFinish` / `Foreach` 及 `.Destroy()`；所有延时需用 `Listener + _timediff + Goto`，对象销毁靠引用计数归零（置 `null` 或上下文退出）
 
 ---
 
@@ -497,11 +500,11 @@ git 可以找回历史，但归档文件作为"快照"更方便追溯设计决�
 
 修改或新增节点时，**必须先读 [docs/node_types.md](docs/node_types.md)**。
 
-该文件将 174 个节点按 `.code` 语言概念分为三类：
+该文件将 188 个节点按 `.code` 语言概念分为三类：
 
 | 类别 | 定义 | 规则 |
 |------|------|------|
-| **A 类**（自定义代码生成） | 有显式 `match` 臂的节点（If/While/For/Goto/CallFunction/CallMethod/ForeachNode/Return/Break/Wait/DestroyListener/WaitForThread 等） | 新增 Data 输出端口**必须手动写** `var_{id}_{port} = ...`；端口值需被引用时**还必须在 `evaluate_data_output` 加分支** |
+| **A 类**（自定义代码生成） | 有显式 `match` 臂的节点（If/While/For/Goto/CallFunction/CallMethod/ForeachNode/Return/Break/Wait/DestroyListener/WaitForThread 等；⚠️ 注：`ForeachNode`/`Wait`/`WaitForThread`/`DestroyListener` 当前暂保留在代码生成器 A 类分支中，但官方 `.code` 无对应内置函数/方法，待后续代码生成器专题重写/编译展开为原生语法） | 新增 Data 输出端口**必须手动写** `var_{id}_{port} = ...`；端口值需被引用时**还必须在 `evaluate_data_output` 加分支** |
 | **B 类**（通用代码生成） | 走 `generate_node_call` 的节点（大多数 Game API / Object 节点） | 新增 Data 输出端口**自动生成**，无需改代码生成器 |
 | **C 类**（纯 Data 节点） | 无 Flow 端口的节点（Literals / Variables / Globals / Math / Logic / Conditions 等） | 新增需在 `evaluate_data_output` 加分支 |
 
@@ -648,9 +651,11 @@ git 可以找回历史，但归档文件作为"快照"更方便追溯设计决�
 | `MissionMenuItemSetClears` | `in_flow`, `object`, `clears` (Number) | `out_flow` | `item.SetClears(3)` |
 | `MissionMenuItemSetMaxRP` | `in_flow`, `object`, `maxRP` (Number) | `out_flow` | `item.SetMaxRP(100)` |
 | `MissionMenuItemAutoColor` | `in_flow`, `object`, `value` (Boolean) | `out_flow` | `item.AutoColor(true)` |
-| `MissionMenuItemSetBackgroundColor` | `in_flow`, `object`, `color1` (Color), `color2` (Color) | `out_flow` | `item.SetBackgroundColor([...], [...])` |
-| `MissionMenuItemSetMaxRPColor` | `in_flow`, `object`, `color1` (Color), `color2` (Color) | `out_flow` | `item.SetMaxRPColor([...], [...])` |
-| `MissionMenuItemSetStages` | `in_flow`, `object`, `stages` (List) | `out_flow` | `item.SetStages([...])` |
+| `MissionMenuItemSetBackgroundColor` | `in_flow`, `object`, `color1` (Color), `color2` (Color) | `out_flow` | `item.SetBackgroundColor(Color(...), Color(...))` |
+| `MissionMenuItemSetMaxRPColor` | `in_flow`, `object`, `color1` (Color), `color2` (Color) | `out_flow` | `item.SetMaxRPColor(Color(...), Color(...))` |
+| `MissionMenuItemSetStages` | `in_flow`, `object`, `stages` (List) | `out_flow` | `item.SetStages(CreateList(...))` |
+
+**注意：** `.code` 不支持 `[...]` 字面量，Color 与 List 参数必须生成 `Color(...)` 与 `CreateList(...)`。
 
 **参数既支持常量也支持 DataFlow：** 每个参数在 `NodeDefinition` 中声明为 `ParamType::String` / `Boolean` / `Number` / `List`，同时生成器通过 `resolve_param_opt` 读取。如果 Data 端口有连接，使用连接值；否则使用属性面板常量。
 
@@ -695,7 +700,7 @@ NodeType::MissionPanelSetText => {
 
 - 编辑器不自动猜测面板生命周期。用户必须显式用 `Global` / `Local` / `SetVariable` 保存对象，再跨节点/容器引用。
 - 跨容器引用通过变量名或 DataFlow 实现：DataFlow 只能连接同一 `ThreadContainer` 内的 `LabelContainer` / `ListenerContainer`，跨容器必须用变量名字符串。
-- 在 Listener 中每帧更新进度条时，使用 `While` 或 Listener 入口 + 方法节点链，生成 `panel.SetGaugeProgress(current / max)`。
+- 在 Listener 中每帧更新进度条时，直接使用 Listener 入口 + 方法节点链，生成 `panel.SetGaugeProgress(current / max)`（Listener 本身每帧执行一次；**禁止**在 Listener 中用 `While` 等待状态变化，因为 `while` 是单帧同步循环，会卡死游戏）。
 
 ---
 

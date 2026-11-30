@@ -210,8 +210,8 @@ returns: Object
   * Similar to listener but only runs when an event is set with SetEvent
   * The associated label is executed instantly after setting an event.
   * That means that it can be run during the execution of another mission and other variables might not be up to date.
-  * The local variable __eventdata_ contains the data that is supplied by a single SetEvent.
-  * The local variable __eventname_ contains the name of the event (helpful in case you use the same code for multiple events)
+  * The local variable `_eventdata` contains the data that is supplied by a single SetEvent.
+  * The local variable `_eventname` contains the name of the event (helpful in case you use the same code for multiple events)
 
 ### MissionPanel
 
@@ -743,7 +743,7 @@ returns: Object
   * Should be triggered from a button in the Messenger to make sure the player is actually looking at the smart phone.
   * The callback function gets called for each image in the gallery. 
     * It gets passed a _data_ variable that contains the meta data of the image
-    * If you want to show the image in the gallery set __result_ to true
+    * If you want to show the image in the gallery set `_result` to true
   * You can also use Conditions and Areas or Zones
     * All must be true to add an image to the gallery
 

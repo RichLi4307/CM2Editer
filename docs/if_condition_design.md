@@ -60,13 +60,15 @@
 ────────────┼───────────────────┼────────
 Futanari    │  Blindfolded      │  InLight
 Sitting     │  Invisible        │  NearNPC
-Orgasm      │  Bodypaint        │  Watched
-Moving      │  GameOver         │  IsDayTime
+Orgasm      │  GameOver         │  Watched
+Moving      │                   │  DayTime
 Crouching   │                   │  InOpenToilet
-Peeing      │                   │  FPCamera
+Peeing      │                   │  FirstPerson
 Dashing     │                   │  ShowingOff
             │                   │  Bukkake
 ```
+
+> **注意**：`IsDayTime` 与 `FPCamera` 是 `CreateCondition("...")` 条件模板字符串专用的 Condition Token；直接读取 `_state` 时，官方真实字段名为 `DayTime`（`_state.DayTime`）与 `FirstPerson`（`_state.FirstPerson`）。此外，官方 `_state.Bodypaint` 为数值型（`Number`，`0` 表示无涂鸦），布尔判定应写为 `_state.Bodypaint > 0`。
 
 #### M3. GetStateNumber —— 读取单个数值状态
 
@@ -88,7 +90,9 @@ Dashing     │                   │  ShowingOff
 | 分类 | Game Functions: Player |
 | Inputs | 无 |
 | Outputs | `out_position: List`, `out_stage: String` |
-| code_gen 值 | `[{x}, {y}, {z}]`, `_state.Position.stage` |
+| code_gen 值 | `Vector(x, y, z)`, `_state.Position.stage` |
+
+> **注**：`.code` 语言没有 `[...]` 列表字面量语法，构建位置/向量列表必须使用 `Vector(x, y, z)`（当前代码生成器暂仍输出 `[{x}, {y}, {z}]`，待同步修复）。
 
 #### M5. CheckEquipment —— 检查装备/玩具
 
@@ -97,9 +101,11 @@ Dashing     │                   │  ShowingOff
 | NodeType | `CheckEquipment` |
 | 分类 | Game Functions: Items |
 | Inputs | 无 |
-| Outputs | `out_value: Boolean` — `!= null` 判断 |
-| Params | `equipType: Enum` — `Handcuff`, `KeyHandcuff`, `TimerHandcuff`, `Vibrator`, `EyeMask`, `TitRotor`, `KuriRotor`, `PistonAnal`, `PistonPussy`, `AnalPlug` |
-| code_gen 值 | `_state.AdultToys.{type} != null` |
+| Outputs | `out_value: Boolean` — 装备状态判断 |
+| Params | `equipType: Enum` — `Handcuff`, `KeyHandcuff`, `TimerHandcuff`, `Vibrator`, `EyeMask`, `TitRotor`, `KuriRotor`, `PistonFuta`, `PistonAnal`, `PistonPussy`, `AnalPlug` |
+| code_gen 值 | `_state.AdultToys.{type} == true`（手铐佩戴状态应读取 `_state.Handcuffs.State`） |
+
+> **注**：`_state.AdultToys` 中键存在仅代表“玩家拥有该道具”，布尔值为 `true` 才代表“正在装备”；手铐佩戴状态应读取 `_state.Handcuffs.State`（当前代码生成器暂仍输出 `_state.AdultToys.{type} != null`，待后续修复）。
 
 #### M6. CheckCosplay —— 检查服装
 
@@ -110,7 +116,9 @@ Dashing     │                   │  ShowingOff
 | Inputs | 无 |
 | Outputs | `out_value: Boolean` |
 | Params | `cosplayKey: Namespace(cosplay)` — 用命名空间选择器 |
-| code_gen 值 | `OwnsCosplay_{key}` 或 `Cosplay_{key}`（取决于 `checkMode` 参数） |
+| code_gen 值 | `_state.Cosplay["<id>"] == true`（穿着）或 `_state.Cosplay["<id>"] != null`（拥有）（取决于 `checkMode` 参数） |
+
+> **注**：`Cosplay_{key}` 与 `OwnsCosplay_{key}` 仅用于 `CreateCondition("...")` 条件字符串内；直接作为 `.code` 条件表达式会因未定义变量而恒假（同时当前代码生成器暂仍输出 `Cosplay_{key}`，待同步修复）。
 
 ---
 
@@ -128,11 +136,16 @@ Dashing     │                   │  ShowingOff
 | code_gen 值 | 从 Data 边提取 a 源值和 b 源值，组表达式如 `_state.Ecstasy >= 50` |
 
 **DataFlow 示例**：
-```code
+```text
 GetStateNumber(stateKey=Ecstasy) ──out_value(Number)──→ CompareNumbers.a
 Boolean(value=true) ──out_value(Boolean)──→  (或手输数字 50 → CompareNumbers.b)
 CompareNumbers ──out_result(Boolean)──→ If.condition
-→ 生成：If(_state.Ecstasy >= 50) [
+```
+
+生成 `.code`：
+```code
+if _state.Ecstasy >= 50
+	...
 ```
 
 #### C2. LogicAnd / LogicOr / LogicNot —— 逻辑组合
@@ -163,11 +176,11 @@ If 节点 `condition` 参数编辑区域放置一个 `ComboBox`，提供 **30+ �
   Sitting · 坐姿         → _state.Sitting
   Orgasm · 高潮          → _state.Orgasm
   Moving · 移动中        → _state.Moving
-  ... (全部 19 项)
+  ... (全部 18 项)
 
 ── 装备/拘束 ──
-  有手铐                  → _state.AdultToys.Handcuff != null
-  无手铐                  → _state.AdultToys.Handcuff == null
+  有手铐                  → _state.Handcuffs.State
+  无手铐                  → !_state.Handcuffs.State
   蒙眼                    → _state.Blindfolded
   隐身                    → _state.Invisible
   身体涂鸦                → _state.Bodypaint > 0
@@ -195,36 +208,51 @@ If 节点 `condition` 参数编辑区域放置一个 `ComboBox`，提供 **30+ �
 
 ### 示例 2：游戏状态驱动分支
 
-```python
+```text
 [GetStateBool(Futanari)] ──out_value(Boolean)──→ [If.condition]
                                                       ├── out_true → Log("扶她")
                                                       └── out_false → Log("不是")
-→ 生成：If(_state.Futanari) [
+```
+
+生成 `.code`：
+```code
+if _state.Futanari
+	Log("扶她")
+else
+	Log("不是")
 ```
 
 ### 示例 3：数值比较 + 逻辑组合
 
-```python
+```text
 [GetStateNumber(Ecstasy)] ──out_value──→ [CompareNumbers.a]
                                                       │ CompareNumbers(op=">=")
                                                       │ out_result → [If.condition]
 [手输数字 50] ───────────────→ [CompareNumbers.b] ────┘
-→ 生成：If(_state.Ecstasy >= 50) [
+```
+
+生成 `.code`：
+```code
+if _state.Ecstasy >= 50
+	...
 ```
 
 ### 示例 4：复杂组合条件
 
-```python
+```text
 [GetStateBool(InLight)] ─────→ [LogicAnd.a]
                                     │ LogicAnd.out_result
 [CheckEquipment(Handcuff)] ──→ [LogicAnd.b] ──→ [If.condition]
                                                   ├── out_true → Log("满足条件")
                                                   └── out_false → Log("不满足")
-→ 生成：If((_state.InLight) && (_state.AdultToys.Handcuff != null)) [
-    Log("满足条件")
-] else [
-    Log("不满足")
-]
+```
+
+生成 `.code`（官方语义；手铐佩戴状态应读 `_state.Handcuffs.State`，其它玩具为 `_state.AdultToys.{type} == true`，当前生成器暂仍输出 `_state.AdultToys.Handcuff != null`）：
+```code
+if (_state.InLight) && (_state.Handcuffs.State)
+	Log("满足条件")
+else
+	Log("不满足")
 ```
 
 ---

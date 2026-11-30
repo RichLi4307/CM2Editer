@@ -267,7 +267,7 @@ Same for | and || accordingly.
   * Functions are defined with labels.
   * calls are made like: labelname(Parameter1, Parameter2, ...)
   * Parameters can be named or unnamed
-  * Unnamed parameters are accessed with the list __args_.
+  * Unnamed parameters are accessed with the list `_args`.
   * A function returns the value of variable _result (if not set _result is null).
   * You can leave a early function with the _return_ statement. If you follow _return_ with an expression, it implicitly sets _result to that value
 

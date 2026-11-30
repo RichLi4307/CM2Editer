@@ -51,6 +51,12 @@
   8. [ ] 同步更新 `docs/node_types.md`：新增 A 类节点表格、更新分类、说明生命周期用法。
   9. [ ] 同步更新 `docs/analysis_mission_panel_workflows.md`：标记已修复项。
   10. [ ] `cargo test` 全绿后提交。
+- [ ] **`.code` 代码生成器与 API 契约 P0 纠偏**：基于 2026-11-30 官方文档与 112 个真实示例审计结果，专项修复代码生成与图模型底层语义偏差（本次仅先修正文档，暂未改源码）：
+  1. [ ] **位置参数 vs 命名参数**：为参数定义/代码生成器补充位置参数元数据，修复约 80+ 个 B 类节点强制输出 `key=value` 导致 `_args` 拿不到参数的致命问题，并对齐 `CreateMessengerChat` / `DropItem` / `CreateInteractArea` / `PlaySoundEffect` / `CreateList` / `Format` / `ListInsert` / `ListRemove` / `NPCWarp` / `NPCAddWaypoint` / `CallMethod` / `Goto` / `CallFunction` 签名。
+  2. [ ] **非法字面量与 Vector 索引**：修复 `format_literal` 与 `MakeVector`/`GetPosition`/`BreakVector`/`CreateArea`，淘汰非法 `[...]` / `{...}` 字面量及 `[0]/[1]/[2]` 索引，改用 `CreateList(...)` / `Vector(...)` / `Quaternion(...)` / `Color(...)` 与 `.x/.y/.z`，并正确转义字符串引号与换行。
+  3. [ ] **捏造 API 与方法注册表**：清理或重写非官方内置节点（`Wait`/`WaitForEvent`/`WaitForThread`/`ForeachNode`）及 `src/api/method_registry.rs` 中 25+ 个不存在的方法（含 9 个对象的 `.Destroy()`）。
+  4. [ ] **表达式与控制流语义**：修正 `CheckCosplay`（`_state.Cosplay["<id>"] == true`）、`CheckEquipment`（`_state.AdultToys.X == true`）、`Return`（`return [expr]` 与 Data 连线）、`CheckCondition` / `GetPosition.out_stage` / `Goto.out_label` 引号处理，以及 `find_join_node_many` 非确定性问题。
+  5. [ ] **容器与作用域模型**：补齐 `ListenerContainer` 标签体生成与合法默认标识符、修复 `entry_node_id()` 忽略无 `out_flow` 终止节点（`Return`）的缺陷、支持嵌套标签作用域与仅线程入口写 `thread = _this`、补齐跨线程标签名与标识符校验。
 
 ---
 
@@ -116,6 +122,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-11-30 | 文档 | 依据 `docs/documentation.html` 与 112 个真实 `.code` 示例，全面纠偏本地 DSL 文档语义误解：备份标签 `backup/pre-dsl-doc-fix-20261130`，归档 `docs/archive/code_api_reference_20261130_v1.md`，重写 `docs/code_api_reference.md`，修复 `docs/kb/` 斜体乱码，并同步修正 `AGENTS.md`、`docs/json_schema.md`、`docs/architecture_evaluation.md`、`docs/node_types.md`、`docs/syntax_coverage.md`、`docs/if_condition_design.md`、`docs/tutorial_make_code.md`；在 TODO 新增代码生成器与 API 契约 P0 纠偏待办 | 已完成 |
 | 2026-07-23 | 修复 | 工程文件树底部按钮固定，禁止溢出左栏：`project_tree.rs` 将三个按钮移出 `ScrollArea` 并固定底部；`app.rs` 调整左栏高度分配优先级，工程树最小高度 220，节点库可压缩 | 已完成 |
 | 2026-07-23 | 修复 | 节点悬停描述 Tooltip 改为仅标题栏悬停且 0.5s 延迟后触发，避免移动鼠标时频繁弹出；`app.rs` 新增 `hovered_node_id` / `hovered_node_start` | 已完成 |
 | 2026-07-23 | 文档 | 在 `docs/ui_design_spec.md` 新增第 15 章「吸附式窗口面板方案」，把左/右/底栏从布局面板改为 egui 吸附窗口的候选架构，待架构师审核 | 已完成 |

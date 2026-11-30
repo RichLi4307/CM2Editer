@@ -22,14 +22,14 @@
 | `While` | `while {condition}` |
 | `For` | `for i in {iterable}` / `for i in Range(start, stop, step?)` |
 | `Break` | `break` |
-| `Return` | `_result = {value}` |
+| `Return` | `return [{value}]`（当前代码生成器暂仅输出 `_result = {value}`，不会提前退出后续语句，待后续修复为 `return`） |
 | `CallFunction` | `funcName(args)` |
 | `CallMethod` | `object.Method(args)` |
-| `ForeachNode` | `var = Foreach(list, thread)` |
-| `DestroyListener` | `listener = null` |
-| `WaitForThread` | `{thread}.WaitForFinish()` |
-| `Wait` | `Wait(seconds)` |
-| `WaitForEvent` | `WaitForEvent(eventName)` |
+| `ForeachNode` | `var = Foreach(list, thread)` ⚠️ 非官方内置（源自社区模组 Lilith's Fun 用户函数，官方遍历应使用 `for ... in ...`）；当前生成器暂保留，待后续重写 |
+| `DestroyListener` | `{listener} = null`（官方无 `DestroyListener()`，通过置 `null` 释放引用计数；当前生成器暂硬编码 `listener = null`，待后续改进） |
+| `WaitForThread` | `{thread}.WaitForFinish()` ⚠️ 官方 `Thread` 无 `WaitForFinish()` 方法，当前生成器暂按现状保留，待后续移除/重写 |
+| `Wait` | `Wait(seconds)` ⚠️ 官方 `.code` 无阻塞 `Wait()` 函数（官方需通过 `Listener` + `_timediff` + `Goto` 实现延时），当前生成器暂保留，待后续重写 |
+| `WaitForEvent` | `WaitForEvent(eventName)` ⚠️ 官方 `.code` 无阻塞 `WaitForEvent()` 函数（官方应使用 `CreateEventListener` 或 `Listener` + `GetEvent`），当前生成器暂保留，待后续重写 |
 | `Meta` / `Comment` / `Group` | 不产生代码，贯通 Flow 链 |
 
 **规则**：向 A 类节点新增 Data 输出端口，必须：
@@ -59,14 +59,14 @@
 
 | 节点 | 类别 | 说明 | `.code` 示例 |
 |------|------|------|--------------|
-| `CreateThread` | B | 创建并启动一个线程 | `var = CreateThread(labelName="x")` |
-| `CreateListener` | B | 创建全局监听器 | `var = CreateListener(labelName="x")` |
-| `CreateListenerLocal` | B | 创建局部监听器 | `var = CreateListenerLocal(labelName="x")` |
-| `CreateEventListener` | B | 创建全局事件监听器（`SetEvent` 触发，标签内可用 `__eventdata_` / `__eventname_`） | `var = CreateEventListener("label", "event")` |
-| `CreateEventListenerLocal` | B | 创建局部事件监听器（`SetEvent` 触发） | `var = CreateEventListenerLocal("label", "event")` |
-| `DestroyListener` | A | 销毁监听器 | `listener = null` |
+| `CreateThread` | B | 创建并启动一个线程 | `var = CreateThread("x")` |
+| `CreateListener` | B | 创建全局监听器（**每帧**执行） | `var = CreateListener("x")` |
+| `CreateListenerLocal` | B | 创建局部监听器（**每帧**执行） | `var = CreateListenerLocal("x")` |
+| `CreateEventListener` | B | 创建全局事件监听器（`SetEvent` 触发，标签内可用 `_eventdata` / `_eventname`） | `var = CreateEventListener("label", "event")` |
+| `CreateEventListenerLocal` | B | 创建局部事件监听器（`SetEvent` 触发，标签内可用 `_eventdata` / `_eventname`） | `var = CreateEventListenerLocal("label", "event")` |
+| `DestroyListener` | A | 销毁监听器（官方无 `DestroyListener()`，而是通过 `{listener} = null` 释放引用计数；当前生成器暂硬编码 `listener = null`，待后续改进） | `{listener} = null` |
 | `GetCurrentThread` | C | 获取当前线程引用 | `_this` |
-| `WaitForThread` | A | 等待线程结束 | `{thread}.WaitForFinish()` |
+| `WaitForThread` | A | 等待线程结束（⚠️ 官方 `Thread` 无 `WaitForFinish()` 方法，当前生成器暂按现状保留，待后续移除/重写） | `{thread}.WaitForFinish()` |
 
 ### 2.2 Control Flow（控制流）
 
@@ -79,9 +79,9 @@
 | `While` | A | 循环 | `while {cond} ...` |
 | `For` | A | 遍历列表/范围 | `for i in Range(0, 10) ...` |
 | `Break` | A | 跳出循环 | `break` |
-| `Return` | A | 设置返回值 | `_result = {value}` |
-| `Wait` | A | 等待秒数 | `Wait(3.0)` |
-| `WaitForEvent` | A | 等待事件触发 | `WaitForEvent("done")` |
+| `Return` | A | 提前退出标签/函数并隐式设置 `_result`（仅写 `_result = {value}` 不会提前退出；当前代码生成器暂仅输出 `_result = {value}`，待后续修复为 `return`） | `return {value}` / `return` |
+| `Wait` | A | 等待秒数（⚠️ 官方 `.code` 无阻塞 `Wait()` 函数，官方需通过 `Listener` + `_timediff` + `Goto` 实现延时；当前生成器暂保留，待后续重写） | `Wait(3.0)` |
+| `WaitForEvent` | A | 等待事件触发（⚠️ 官方 `.code` 无阻塞 `WaitForEvent()` 函数，官方应使用 `CreateEventListener` 或 `Listener` + `GetEvent`；当前生成器暂保留，待后续重写） | `WaitForEvent("done")` |
 | `Start` | — | ⚠️ 已弃用，新架构中不再作为 `NodeType` | 无 |
 | `Label` | — | ⚠️ 已弃用，新架构中不再作为 `NodeType` | 无 |
 
@@ -102,15 +102,15 @@
 | `SetVariable` | A | 设置当前作用域变量，支持 `=`/`+=`/`-=`/`*=`/`/=` | `i += 1` |
 | `Variable` | C | 读取当前作用域变量 | `myVar` |
 | `SetEvent` | B | 设置跨项目事件 | `SetEvent("name", data)` |
-| `GetEvent` | C | 获取事件数据 | `_event` |
+| `GetEvent` | C | 获取事件数据（官方无 `_event` 全局/局部变量，返回上一帧 `SetEvent` 传入的数据列表或 `null`） | `GetEvent("name")` |
 | `DumpVariables` | B | 导出所有变量 | `DumpVariables()` |
-| `DumpVariable` | B | 导出单个变量 | `DumpVariable("name")` |
-| `GetType` | C | 获取值类型名 | `type(value)` |
+| `DumpVariable` | B | 导出单个变量（接收变量值本身，非变量名字符串） | `DumpVariable(myVar)` |
+| `GetType` | C | 获取值类型名（官方无 `type()` 函数） | `GetType(value)` |
 | `GetLanguage` | C | 获取当前语言 | `GetLanguage()` |
 | `FunctionExists` | C | 检查函数是否存在 | `FunctionExists("name")` |
 | `GetModVersion` | C | 获取 Mod 版本 | `GetModVersion()` / `GetModVersion("guid")` |
 
-> **说明**：`SetVariable` / `Variable` 是新架构通用变量节点，已替代 `Global` / `Local` 的歧义用法。
+> **说明**：`.code` 中普通赋值 `SetVariable`（`x = v`）遇到外层已有同名变量时会**直接透写修改外层变量**，在函数内也无法直接创建全局变量，因此**不能替代** `Global("key", value)` 与 `Local("key", value)`。`Global` 用于在函数内创建/访问被遮蔽的全局变量，`Local` 用于在当前作用域创建遮蔽外层的局部同名变量。
 
 ### 2.4 Literals（字面量）
 
@@ -146,8 +146,8 @@
 | 节点 | 类别 | 说明 | `.code` 示例 |
 |------|------|------|--------------|
 | `CheckCondition` | C | 检查 Condition 对象 | `{cond}.Check()` |
-| `CheckEquipment` | C | 检查装备状态 | `_state.AdultToys.X != null` |
-| `CheckCosplay` | C | 检查 cosplay 状态（多件用 `&&` 连接） | `Cosplay_{key}` / `(Cosplay_A && Cosplay_B)` |
+| `CheckEquipment` | C | 检查成人玩具装备状态（`_state.AdultToys.X != null` 仅代表“拥有该玩具”而非“正在装备”；手铐佩戴状态应查 `_state.Handcuffs.State`。当前代码生成器暂仍输出 `!= null`，待后续修复） | `_state.AdultToys.X == true` |
+| `CheckCosplay` | C | 检查 cosplay 穿着状态（`Cosplay_{key}` 仅是 `CreateCondition("...")` 条件字符串模板语法，**不是**合法 `.code` 布尔表达式；当前代码生成器暂输出 `Cosplay_{key}` 属已知缺陷，待后续修复） | `_state.Cosplay["<id>"] == true` |
 | `GetStateBool` | C | 读取布尔状态 | `_state.Futanari` |
 | `GetStateNumber` | C | 读取数值状态 | `_state.Ecstasy` |
 
@@ -161,7 +161,7 @@
 | `CreateList`, `Copy`, `CreateListFromJson` | C | 列表构造 |
 | `ListInsert`, `ListRemove` | A | List 方法：插入 / 移除元素 |
 | `ListCount`, `ListContains`, `ListIndexOf`, `ListKeys` | C | List 方法：计数 / 包含 / 索引 / 键集 |
-| `ForeachNode` | A | 遍历列表（特殊函数调用）`var = Foreach(list, thread)` |
+| `ForeachNode` | A | ⚠️ 非官方内置（源自社区模组 Lilith's Fun 用户函数，官方遍历应使用 `for ... in ...`）；当前生成器暂保留，待后续重写（当前生成 `var = Foreach(list, thread)`） |
 
 ### 2.8 Game API（游戏功能）
 
@@ -186,7 +186,7 @@
 | `CreateMissionPanel` | B | 创建任务面板 |
 | `CreateMissionMenuItem` | B | 创建任务菜单项 |
 | `CreateArea` | B | 创建区域（支持 sphere / cylinder / cuboid） |
-| `CreateZone` | B | 创建区域（旧版） |
+| `CreateZone` | B | 创建由多个 `Area` 组合而成的复合区域（`Zone`） |
 | `CreateCondition` | B | 创建条件对象 |
 | `CreateItemCondition` | B | 创建物品条件对象 |
 | `CreateInteractArea` | B | 创建交互区域 |
@@ -220,11 +220,11 @@
 | 概念 | 说明 |
 |------|------|
 | `_this` | 当前线程引用。在新架构中，应自然绑定到当前 `ThreadContainer` |
-| `_result` | 标签返回值。由 `Return` 节点显式设置；容器结束时默认 `null` |
+| `_result` | 标签返回值。`return [{value}]` 会隐式设置 `_result` 并提前退出；也可直接赋值 `_result`，未设置时默认 `null` |
 | 线程变量 | `CreateThread` 等返回值应绑定到 `ThreadContainer.variable_name` |
 | 监听器变量 | 同线程变量，但属于 `ListenerContainer` |
 | 全局变量 | `Global` / `GetSave` / `GetSettings` / `GetMod` / `GetMods` 等跨作用域访问 |
-| 局部变量 | `Local` 节点仅在当前线程作用域内有效；新架构将用 `Set Variable` / `Variable` 替代 |
+| 局部变量 | `Local("key", value)` 用于在当前作用域强制创建局部同名变量以遮蔽外层变量；普通赋值 `SetVariable`（`x = v`）遇到外层已有同名变量时会**直接透写修改外层变量**，且在函数内无法创建全局变量，因此 `SetVariable` / `Variable` **不能替代** `Global` / `Local` |
 
 ---
 

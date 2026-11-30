@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+### 文档（.code DSL 语义纠偏）
+
+- **备份与归档**：创建 Git 备份标签 `backup/pre-dsl-doc-fix-20261130`，并将旧版 `docs/code_api_reference.md` 归档至 `docs/archive/code_api_reference_20261130_v1.md`。
+- **修复知识库转换损坏（`docs/kb/`）**：将 `documentation_part_002.md` 与 `documentation_part_004.md` 中因 HTML `<i>_xxx</i>` 斜体碰撞产生的 `__args_` / `__eventdata_` / `__eventname_` / `__result_` 还原为 `_args` / `_eventdata` / `_eventname` / `_result`；在 `docs/kb/README.md` 增补 `#` 注释丢失与斜体转码失真说明。
+- **全面重写 `docs/code_api_reference.md`**：对照官方英文文档 `docs/documentation.html` 与 112 个真实 `.code` 模组脚本，纠正以下核心语义误解：
+  - 词法与结构：明确注释符为 `#`（`//` 为整除运算符）、Tab 缩进、无强制 `main:` 入口、顶层语句直接执行、无 `[...]` / `{...}` 字面量与代码块、无 `nil`；
+  - 函数与作用域：位置参数进 `_args` 与命名参数局部绑定完全分离、普通赋值默认向上透写父作用域（不可替代 `Global()`/`Local()`）、支持 `return [expr]` 提前退出、`_this` 为当前线程引用；
+  - 并发与生命周期：明确官方无 `Wait` / `WaitForEvent` / `Thread.WaitForFinish` / `Foreach` / `.Destroy()`，`CreateListener` 严格每帧执行（非每秒、无内置 `duration`/`time`）、`Goto` 下一帧生效并销毁同级旧上下文；
+  - 数据结构与全局状态：隔离社区模组 `Lilith's Fun` 用户库与官方 `List`（仅 6 个官方方法、`Remove` 按数字索引删），修正 `_state`/`_save`/`_settings`/`_mod`/`_mods` 类型为 `List`、`NPCArea` 为 `Boolean`、`AdultToys == true` 表示装备、`Handcuffs.Type` 为 `"None"` 等、以及 `IsDayTime`/`FPCamera`/`Cosplay_xxx`（Condition 模板）与 `_state.DayTime`/`_state.FirstPerson`/`_state.Cosplay` 的区分；
+  - 诚实更新代码生成器现状对照与中英文档核实差异表。
+- **同步修正核心规范与设计文档**：更新 `AGENTS.md`、`docs/json_schema.md`、`docs/architecture_evaluation.md`、`docs/node_types.md`、`docs/syntax_coverage.md`、`docs/if_condition_design.md`、`docs/tutorial_make_code.md`，统一 Listener 频率、作用域与生命周期、`Return`/`CheckCosplay`/`CheckEquipment`/`GetStateBool`/`CreateZone`/`SetPlayerData` 等语义与示例，并注明当前代码生成器暂待后续专项修复的已知偏差。
+- **更新 `docs/TODO.md`**：记录本次文档语义修正工作日志，并新增「`.code` 代码生成器与 API 契约 P0 纠偏」待办条目。
+
 ### 修复
 
 - **工程文件树底部按钮固定，禁止溢出左栏**：`project_tree.rs` 将「新建 .code / 保存 / 导出」三个按钮移出 `ScrollArea`，固定在最底部；`ScrollArea` 按可用高度扣除按钮区后限制最大高度，文件树过长时只滚动树内容。`app.rs` 调整左栏高度分配优先级：工程树最小高度从 120 提到 220，节点库可压缩，确保底部按钮始终可见。

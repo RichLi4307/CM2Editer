@@ -1,6 +1,8 @@
 # CM2Editer 实战教程：当前 UI 下制作可用的 .code 模组
 
-> 本教程匹配当前 P2 UI 版本。阅读前建议先了解 `docs/node_types.md`（节点手册）和 `docs/json_schema.md`（序列化格式）。
+> 本教程匹配当前 P3.1+ UI 版本。阅读前建议先了解 `docs/node_types.md`（节点手册）和 `docs/json_schema.md`（序列化格式）。
+>
+> **注**：本教程中的 `.code` 示例代码已按官方 DSL 权威语法写出；当前版本的编辑器代码生成器对部分 B 类节点尚存在参数名输出偏差（如部分未特化函数多出 `value=` 等参数名，历史版本也曾多出 `output=` 等，或 `CheckCosplay` 暂输出 `Cosplay_xxx`），将在后续代码生成器专项修复中对齐。
 
 ---
 
@@ -25,9 +27,9 @@ main 线程的 main 标签：
 
 - **工程** = 若干 `.code` 文件。
 - **.code 文件** = 一个 `GraphDocument`，包含若干 `ThreadContainer`（线程容器）。
-- **线程容器** = 一组 `LabelContainer`（标签） + `ListenerContainer`（监听器）。新建工程会自动生成一个 `main` 线程。
-- **标签容器** = 画布上当前编辑的代码块。默认工程有一个 `main` 标签。
-- **监听器容器** = 每帧/每秒被调用的回调式代码块（高级，当前 UI 暂不支持新建）。
+- **线程容器** = 一组 `LabelContainer`（标签） + `ListenerContainer`（监听器）。新建工程默认为**空图**，可在左侧工程树点击 **`Th+`** 新建 `main` 线程。
+- **标签容器** = 画布上当前编辑的代码块，可在线程下点击 **`Lb+`** 新建（如 `main` 标签）。
+- **监听器容器** = **每帧**被调用的回调式代码块，可在线程下点击 **`Ls+`** 新建。
 - `Flow` 边**只在同一个容器内部**表示执行顺序；跨容器用 `Goto` / `CreateThread` / `CreateListener` 等节点表达。
 - 想引用当前线程，使用 **GetCurrentThread** 数据节点，输出 `_this`。
 - 纯数据节点（如 `GetStateNumber`）没有 Flow 端口，只通过 Data 虚线给其它节点喂值。
@@ -51,7 +53,7 @@ main 线程的 main 标签：
 
 1. 启动 `CM2Editer`。
 2. 点击左栏上方 **新建工程** 按钮，选择父文件夹并输入工程名称，确定。
-3. 创建后，工程树出现：
+3. 新建工程默认包含一个空图的 `[main].code` 文件。在左侧工程树中点击 **`Th+`** 新建 `main` 线程，再在该线程下点击 **`Lb+`** 新建 `main` 标签，完成后工程树如下：
 
    ```text
    [main].code
@@ -82,7 +84,7 @@ var_main_thread = CreateThread("main")
 
 main:
     thread = _this
-    Log(output="hello")
+    Log("hello")
 ```
 
 > 注意：
@@ -109,8 +111,8 @@ main:
 ```code
 main:
     thread = _this
-    Log(output="hello")
-    Log(output="world")
+    Log("hello")
+    Log("world")
 ```
 
 > 入口节点规则：同一容器内，**最靠左上、且没有 Flow 边连入 `in_flow` 的节点**会被选为入口。所以第一个 Log 仍保持入口地位。
@@ -138,11 +140,11 @@ main:
 ```code
 main:
     thread = _this
-    Log(output="hello")
+    Log("hello")
     if _state.Ecstasy >= 90
-        Log(output="高")
+        Log("高")
     else
-        Log(output="低")
+        Log("低")
 ```
 
 ---
@@ -163,7 +165,7 @@ main:
 ```code
 main:
     thread = _this
-    Log(output=_state.Rank)
+    Log(_state.Rank)
 ```
 
 类似来源：
@@ -177,7 +179,7 @@ main:
 
 > 注意：
 > `GetSave` / `GetSettings` / `GetMod` / `GetMods` 返回对象/列表，需要指定键或字段拆分。`GetSave` 现在支持 `key` 参数生成 `_save.key`，但存档不是实时写入的，不适合读取当前分数或经验。
-> 角色经验/等级没有专门的“增加经验”节点，一般通过 `_state.Rank` 读取等级，或用 `SetPlayerData(dataName="Rank", value=...)` 尝试设置（具体是否生效取决于游戏内部实现）。
+> 角色等级只读自 `_state.Rank`；官方 `SetPlayerData` 仅用于角色外貌/涂鸦/发型等定制数据，不包含 `Rank` 字段。若要修改关卡等级上限或增加 RP，请使用 `SetStageRankLimit` / `AddCurrentRP` / `AddCurrentEarnRP` 等进度 API。
 
 ---
 
@@ -205,7 +207,9 @@ main:
 ### 7.2 检查“穿着某件 Cosplay”
 
 1. 拖 **检查服装**（`CheckCosplay`）。
-2. 属性面板 → `cosplayKey` 输入服装键，例如 `Bunny`。
+2. 属性面板 → `cosplayKeys` 选择或输入服装键，例如 `m_cosplay_bunny_ear`（兔耳）。
+
+> **说明**：`Cosplay_xxx`（如 `Cosplay_m_cosplay_bunny_ear`）仅能在 `CreateCondition("[Exposed_Front, Cosplay_m_cosplay_bunny_ear]")` 这类条件字符串内使用，不能直接作为 `.code` 条件表达式中的裸变量（否则因变量未定义而恒假）。在 `if` 条件中直接判断穿戴状态时，官方语法为 `_state.Cosplay["m_cosplay_bunny_ear"] == true`（注：当前版本 `CheckCosplay` 代码生成器暂仍输出 `Cosplay_xxx`，将在后续修复中对齐）。
 
 ### 7.3 检查“快感值 >= 90”
 
@@ -228,9 +232,9 @@ main:
 ```code
 main:
     thread = _this
-    Log(output="开始")
-    var_cond = CreateCondition(condition="Exposed_All")
-    if (var_cond.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0)
+    Log("开始")
+    var_cond = CreateCondition("Exposed_All")
+    if (var_cond.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0)
         ...
     else
         ...
@@ -257,10 +261,10 @@ main:
 生成结果：
 
 ```code
-    if (var_cond.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0)
-        AddCurrentRP(value=10)
+    if (var_cond.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0)
+        AddCurrentRP(10)
     else
-        Log(output="条件不满足")
+        Log("条件不满足")
 ```
 
 > 类似节点：
@@ -275,7 +279,7 @@ Flow 链里的节点只会在 Flow 到达它时执行一次。所以上面的 `A
 
 **但如果你把它放进监听器（Listener）容器，监听器每帧都会执行，RP 就会每帧都增加。** 这是最常见的新手错误。
 
-当前 UI 暂不支持新建监听器，因此你基本不会遇到这个问题。但如果以后你手动创建监听器，请务必加“只执行一次”守卫：
+如果你在工程树中通过 `Ls+` 新建了监听器，并把奖励逻辑放在其中，请务必加“只执行一次”守卫：
 
 1. 拖 **Boolean** 节点，设为 `false`。
 2. 拖 **SetVariable**，`name` 填 `reward_given`；用 Data 边把 `Boolean.out_value` 连到 `SetVariable.value`。
@@ -295,7 +299,7 @@ Flow 链里的节点只会在 Flow 到达它时执行一次。所以上面的 `A
             ↓
          If (条件 && !reward_given)
         ┌───────────┴───────────┐
-   True: AddCurrentRP(value=10)   False: 跳过
+   True: AddCurrentRP(10)        False: 跳过
             ↓
          SetVariable(reward_given=true)
 ```
@@ -306,10 +310,10 @@ Flow 链里的节点只会在 Flow 到达它时执行一次。所以上面的 `A
 main:
     thread = _this
     reward_given = false
-    Log(output="开始")
-    var_node_xxx = CreateCondition(condition="Exposed_All")
-    if (var_node_xxx.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0) && (!reward_given)
-        AddCurrentRP(value=10)
+    Log("开始")
+    var_node_xxx = CreateCondition("Exposed_All")
+    if (var_node_xxx.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0) && (!reward_given)
+        AddCurrentRP(10)
         reward_given = true
 ```
 
@@ -347,9 +351,9 @@ main:
             ↓
          CreateCondition(Exposed_All)
             ↓
-         If ((cond.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0))
+         If ((cond.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0))
         ┌──────────────────┴──────────────────┐
-   True: AddCurrentRP(value=10)             False: Log("条件不满足")
+   True: AddCurrentRP(10)                   False: Log("条件不满足")
 ```
 
 生成 `.code`（变量名示意）：
@@ -359,12 +363,12 @@ var_main_thread = CreateThread("main")
 
 main:
     thread = _this
-    Log(output="开始")
-    var_node_xxx = CreateCondition(condition="Exposed_All")
-    if (var_node_xxx.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0)
-        AddCurrentRP(value=10)
+    Log("开始")
+    var_node_xxx = CreateCondition("Exposed_All")
+    if (var_node_xxx.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0)
+        AddCurrentRP(10)
     else
-        Log(output="条件不满足")
+        Log("条件不满足")
 ```
 
 ---
@@ -382,7 +386,7 @@ main:
             ↓
          If (条件 && !reward_given)
         ┌───────────┴───────────┐
-   True: AddCurrentRP(value=10)   False: 跳过
+   True: AddCurrentRP(10)        False: 跳过
             ↓
          SetVariable(reward_given=true)
 ```
@@ -393,10 +397,10 @@ main:
 main:
     thread = _this
     reward_given = false
-    Log(output="开始")
-    var_node_xxx = CreateCondition(condition="Exposed_All")
-    if (var_node_xxx.Check()) && (Cosplay_Bunny) && (_state.Ecstasy >= 90.0) && (!reward_given)
-        AddCurrentRP(value=10)
+    Log("开始")
+    var_node_xxx = CreateCondition("Exposed_All")
+    if (var_node_xxx.Check()) && (_state.Cosplay["m_cosplay_bunny_ear"] == true) && (_state.Ecstasy >= 90.0) && (!reward_given)
+        AddCurrentRP(10)
         reward_given = true
 ```
 
@@ -404,15 +408,13 @@ main:
 
 ## 关于多标签、多线程、监听器
 
-当前 UI 版本可以在工程树中**查看**线程 / 标签 / 监听器，但**暂不支持**在工程树中直接新建它们。因此本教程只使用默认的 `main` 标签。
+当前 UI 版本（P3.1+）已支持直接在左侧工程树中新建和管理容器：
 
-如果你需要：
+- **创建新线程**：在对应 `.code` 文件节点下点击 **`Th+`**。
+- **创建新标签**：在对应线程下点击 **`Lb+`**。
+- **创建监听器**：在对应线程下点击 **`Ls+`**（每帧执行一次）。
 
-- 创建新标签 → 目前需要手动编辑 JSON 或等待后续 UI 更新。
-- 创建新线程 → 目前需要手动编辑 JSON 或等待后续 UI 更新。
-- 创建监听器 → 目前需要手动编辑 JSON 或等待后续 UI 更新。
-
-相关格式请阅读 `docs/json_schema.md` 和 `docs/migration_guide.md`。
+如需了解容器的底层序列化结构，可阅读 `docs/json_schema.md` 和 `docs/migration_guide.md`。
 
 ---
 
