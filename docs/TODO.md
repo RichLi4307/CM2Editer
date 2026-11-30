@@ -51,10 +51,10 @@
   8. [ ] 同步更新 `docs/node_types.md`：新增 A 类节点表格、更新分类、说明生命周期用法。
   9. [ ] 同步更新 `docs/analysis_mission_panel_workflows.md`：标记已修复项。
   10. [ ] `cargo test` 全绿后提交。
-- [ ] **三阶段架构与编译器纠偏路线（均暂未实施）**：经红队从 `.code` 表达力上限、非程序员新手 UX 与编译器架构复杂度三方压力测试，重构拆分为以下三份分阶段 TODO（其中 **M1 工程计划已细化**，待确认后启动）：
-  1. [ ] **M1 — 图内核止血 + 逃生舱**（[详细工程计划](TODO_M1_graph_kernel.md)）：扁平三区容器（`top_level`/`functions`/`threads` + `EventListener`）、修 `entry_node_id`/`check_no_cycles`/合法标识符校验、`If.out_next` 替代 `find_join_node_many`、`ParamValue::Expr` 与 `RawCode` 双逃生舱、补全 `ListenerContainer` 代码体、最小 UI 联动（分 4 个 PR 推进）。
-  2. [ ] **M2 — 声明式 API 契约 + 编译器 P0 修复**（[阶段框架 TODO](TODO_M2_api_and_compiler.md)）：冻结底层原子节点扩张，引入声明式 `ApiCatalog` 与 `ArgStyle`（位置/命名/可变参数），重写 `method_registry.rs` 清除捏造方法与 `.Destroy()`，修复 `format_literal` / `.x/.y/.z` / `CheckCosplay` / `CheckEquipment` / `Return` / `Goto` 等全部 P0 生成错误及跨文件工程校验。
-  3. [ ] **M3 — 高层任务宏积木 + 编译降级（Lowering）**（[阶段框架 TODO](TODO_M3_macro_lowering.md)）：引入宏降级管线，将 `Wait` / `WaitForEvent` / `ForeachNode` 编译展开为合法原生 `.code`，新增高频任务宏积木（区域持续达标进度条、聊天按钮分支等），强化可视化领域选择器与阶段流视图。
+- [ ] **v3 推倒重来三阶段重构路线（不适配 v2.0，均暂未实施）**：经确定放弃适配基于过时理解设计的 v2.0 结构，整套图内核、API 契约与编译器推倒重写（保留 `assets/`、`theme`、领域选择器与 `formatter`），拆分为以下三份分阶段 TODO（其中 **M1 工程计划已细化**）：
+  1. [ ] **M1 — 图内核 + 声明式 API + `.code` AST 编译器**（[详细工程计划](TODO_M1_graph_kernel.md)）：纯后端先行（零 UI 耦合），构建 `.code` AST 与权威发射器、单一声明式 `ApiCatalog`、v3 `MissionModule`（`init` / `MissionFlow` / `Function` / `Listener` + ~15 精简原语 `NodeKind` + `If.out_next` + `ParamValue::Expr` & `RawCode` 双逃生舱）、JSON v3.0 序列化、跨文件符号表与黄金快照测试（分 5 步实施）。
+  2. [ ] **M2 — v3 编辑器 UI 重建与任务工作流**（[阶段框架 TODO](TODO_M2_api_and_compiler.md)）：围绕 `MissionModule` 与 `ApiCatalog` 重建 `App` 状态、工程树、阶段流视图与三态属性面板，最大化复用现有视觉令牌与领域选择器。
+  3. [ ] **M3 — 高层任务宏积木 + AST 降级编译**（[阶段框架 TODO](TODO_M3_macro_lowering.md)）：基于 `NodeKind::Macro` 与 `CodeAst` 管线实现等待/持续达标进度条/聊天按钮等任务宏自动降级展开，并增强 `Expr` / `RawCode` 智能补全。
 
 ---
 
@@ -120,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-11-30 | 文档 | 修正 M1–M3 分阶段 TODO 为「v3 推倒重来架构（不适配 v2.0，均暂未实施）」：重写 `docs/TODO_M1_graph_kernel.md`（纯后端 `CodeAst`/`CodeEmitter` + 单一声明式 `ApiCatalog` + `MissionModule` & `~15` 原语 + 双逃生舱 + JSON v3.0）、`docs/TODO_M2_api_and_compiler.md`（v3 UI 重建）与 `docs/TODO_M3_macro_lowering.md`（任务宏 + AST 降级），同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 完成红队三方审查并落盘 M1–M3 分阶段 TODO（均暂未实施）：创建 `docs/TODO_M1_graph_kernel.md`（细化 M1.1–M1.7 工程计划与 4 PR 批次）、`docs/TODO_M2_api_and_compiler.md`、`docs/TODO_M3_macro_lowering.md`，同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 依据 `docs/documentation.html` 与 112 个真实 `.code` 示例，全面纠偏本地 DSL 文档语义误解：备份标签 `backup/pre-dsl-doc-fix-20261130`，归档 `docs/archive/code_api_reference_20261130_v1.md`，重写 `docs/code_api_reference.md`，修复 `docs/kb/` 斜体乱码，并同步修正 `AGENTS.md`、`docs/json_schema.md`、`docs/architecture_evaluation.md`、`docs/node_types.md`、`docs/syntax_coverage.md`、`docs/if_condition_design.md`、`docs/tutorial_make_code.md`；在 TODO 新增代码生成器与 API 契约 P0 纠偏待办 | 已完成 |
 | 2026-07-23 | 修复 | 工程文件树底部按钮固定，禁止溢出左栏：`project_tree.rs` 将三个按钮移出 `ScrollArea` 并固定底部；`app.rs` 调整左栏高度分配优先级，工程树最小高度 220，节点库可压缩 | 已完成 |
