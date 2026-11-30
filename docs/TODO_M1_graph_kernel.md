@@ -1,6 +1,6 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器
 
-> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1（M1.1 + M1.2）已完成**，Step 2–5 待实施）  
+> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1–2（M1.1–M1.3）已完成**，Step 3–5 待实施）  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**。彻底废弃旧 `ContainerGraph`、`188` 变体硬编码 `NodeType`、双轨手写 `definitions.rs` + `method_registry.rs` 与字符串拼接式 `generator.rs`，直接启用 **`version: "3.0"`**。
 
 ---
@@ -79,22 +79,22 @@
    - 注释仅输出 `#`；字符串字面量强制转义 `\"` / `\\` / `\n`；
    - 不在标签末尾强行追加 `_result = null`；`if`/`while` 默认不加多余外层括号（符合官方性能建议）。
 
-### M1.3 单一声明式 `ApiCatalog`（替代 `definitions.rs` + `method_registry.rs`）
+### M1.3 单一声明式 `ApiCatalog`（替代 `definitions.rs` + `method_registry.rs`）✅
 
-以 `docs/documentation.html`（及 `docs/kb/` 纠偏后正文）为唯一权威，建立唯一数据源 `src/api/catalog.rs`：
+以 `docs/documentation.html`（及 `docs/kb/` 纠偏后正文）为唯一权威，建立唯一数据源 `src/api/catalog/`（`{mod,types,global,game,objects}.rs`）：
 
-1. **核心元数据模型**：
-   - `ApiEntry`：`id`、`code_name`、`entry_kind`（`GlobalFunc` | `GameFunc` | `MathFunc` | `StringFileFunc` | `Constructor` | `Method { object_type }` | `GlobalState`）、`scene_category`、`params: Vec<ApiParamSpec>`、`outputs: Vec<ApiPortSpec>`、`is_flow: bool`（纯数据表达式如 `Sin`/`GetTime`/`_state` 可直接作为内联值）。
-   - `ApiParamSpec`：`name`、`param_type`（`Number`/`String`/`Boolean`/`List`/`Object`/`Vector`/`Quaternion`/`Color`/`Enum`/`Namespace`/`Any`）、`arg_style: ArgStyle`、`required: bool`、`default: Option<ParamValue>`、`omit_if_default: bool`、`enum_id: Option<&'static str>`。
+1. [x] **核心元数据模型（`src/api/catalog/types.rs`）**：
+   - `ApiEntry`：`id`、`code_name`、`entry_kind`（`GlobalFunc` | `GameFunc` | `MathFunc` | `StringFileFunc` | `Constructor` | `Method(String)` | `GlobalState`）、`scene_category`、`params: Vec<ApiParamSpec>`、`outputs: Vec<ApiPortSpec>`（携带 `object_type: Option<String>`）、`is_flow: bool`（纯数据表达式如 `Sin`/`GetTime`/`_state` 可直接作为内联值）。
+   - `ApiParamSpec`：`name`、`param_type`（`Number`/`String`/`Boolean`/`List`/`Object`/`Vector`/`Quaternion`/`Color`/`Enum`/`Namespace`/`Any`）、`arg_style: ArgStyle`、`required: bool`、`default: Option<ApiDefaultValue>`、`omit_if_default: bool`、`enum_id: Option<String>`、`object_type: Option<String>`。
    - `ArgStyle`：
      - `Positional`（位置参数，进 `_args`）
-     - `Named(&'static str)`（强制输出 `code_name=expr`）
+     - `Named(String)`（强制输出 `code_name=expr`）
      - `VariadicPositional`（变长位置参数，如 `CreateList`/`Format`/`Min`/`Max`）
      - `ExpandedNamedMap`（把参数映射展开为多对 `k=v`，如 `Goto`/`CreateThread`/`CreateListener` 透传参数）
-2. **全量纠偏并收录官方签名**：
-   - 覆盖全部官方全局函数、游戏函数、图形/音频/数学/向量/字符串/文件函数、对象构造函数，以及全部 16 类官方对象方法；
-   - **彻底清除** 9 个对象的 `.Destroy()` 与 25+ 个捏造/错名方法；
-   - **修复全部已知签名错配**：~80+ 个 B 类函数改标 `Positional`；`CreateMessengerChat`（`Title` 位置 + `icontext`/`icontcolor`/`iconcolor`/`iconfilename` 全小写）；`DropItem` / `PlaySoundEffect` / `CreateInteractArea`（`x/y/z`）；`List.Insert`/`Remove`（命名 `index`/`count`）；`NPC.Warp`/`AddWaypoint`；`GetSettings`/`GetMods` 输出标为 `PortType::List`；`CreateEventListener*` 描述修正 `_eventdata`/`_eventname`；`CheckEquipment` 补齐第 11 项 `PistonFuta`。
+2. [x] **全量纠偏并收录官方签名（`global.rs` + `game.rs` + `objects.rs`）**：
+   - 覆盖全部 9 个 `GlobalState`、官方全局函数、游戏函数、图形/音频/数学/向量/字符串/文件函数、对象构造函数，以及 `Common` + 全部 18 类官方对象方法；
+   - **彻底清除** `.Destroy()` 与 25+ 个捏造/错名方法；
+   - **修复全部已知签名错配**：~80+ 个 B 类函数改标 `Positional`；`CreateMessengerChat`（`Title` 位置 + `icontext`/`icontextcolor`/`iconcolor`/`iconfilename` 全小写）；`DropItem` / `PlaySoundEffect` / `CreateInteractArea`（`x/y/z`）；`List.Insert`/`Remove`（命名 `index`/`count`）；`NPC.Warp`/`AddWaypoint`/读写属性方法；`GetSettings`/`GetMods` 输出标为 `ApiParamType::List`；`GetImageReference` 纠正为 `String`；`CreateEventListener*` 描述修正 `_eventdata`/`_eventname`；`ADULT_TOYS` 11 项含 `PistonFuta`。
 
 ### M1.4 v3 图抽象模型与验证器（`src/graph/` 推倒重写）
 
@@ -144,7 +144,7 @@
 | 批次 | 内容 | 独立验收点 |
 |---|---|---|
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
-| **Step 2** | M1.3 | `ApiCatalog` 声明式库完成，对齐官方 `docs/documentation.html` 核心函数与 16 类对象方法 |
+| **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法，7 项新增单测 + 全仓 224 lib + 9 integration 全部通过 |
 | **Step 3** | M1.4 | `MissionModule` / `NodeKind` / `ParamValue::Expr` / `GraphValidator` 完成，单测覆盖入口/标识符/作用域/环校验 |
 | **Step 4** | M1.5 | `lower_module_to_ast` 编译器核心完成，覆盖控制流/逃生舱/声明式调用/嵌套阶段生成 |
 | **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |

@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1 Step 2：单一声明式 ApiCatalog）
+
+- **声明式官方 API 目录骨架（`src/api/catalog/{mod,types}.rs`）**：增量挂载至 `src/api/mod.rs`（保留旧 `definitions.rs` / `method_registry.rs` 暂不破坏现有编译）；定义强类型 `ApiDefaultValue`（`#[serde(tag = "kind", content = "value")]`）、`ApiParamType`、`ArgStyle`（`Positional`/`Named`/`VariadicPositional`/`ExpandedNamedMap`）、`ApiEntryKind`、`ApiParamSpec`、`ApiPortSpec`（携带 `object_type` 供 M2 前端按类型自动过滤方法）与 `ApiCatalog`（支持 `OnceLock` 全局单例、按 ID/code_name/对象类型索引及反序列化索引重建）。
+- **全量官方 API 收录与纠偏（`src/api/catalog/{global,game,objects}.rs`）**：
+  - `global.rs`：补齐全部 9 个 `GlobalState`（`_state`/`_save`/`_settings`/`_mod`/`_mods` 均标为 `List`）、17 个 General 函数（含 `GetMods` 返回 `List`）、19 个 Math Standard、11 个 Vector、7 个 String 与 3 个 Files 函数；
+  - `game.rs`：收录全部 53 个 Game 函数、5 个 Additional Game 函数（`GetImageReference` 纠正为返回 `String`）、2 个 Graphics 与 1 个 Audio（`StopAudio`）函数，多形态函数拆为独立 `id` 共享 `code_name`，严格区分位置参数与命名参数；
+  - `objects.rs`：收录 `Common.FunctionExists` 与全部 18 类官方对象（`List`/`Thread`/`Listener`/`EventListener`/`MissionPanel`/`MissionMenuItem`/`Area`/`Zone`/`Condition`/`ItemCondition`/`InteractArea`/`Text`/`MessengerChat`/`Audio`/`Gallery`/`Snapshot`/`NPC`/`Input`）构造函数与方法（`NPC` 读写属性采用单个可选位置参数），彻底清除 `.Destroy()` 与全部捏造/错名方法。
+- **审计测试与验证**：新增 7 项目录完整性、禁捏造校验、9 个全局变量、签名纠偏与 JSON 往返测试；`cargo test` 全套件（224 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 修复（v3 M1 Step 1 红队审计修复）
 
 - **AST 逃生舱与空行补充（`src/code_gen/ast.rs`）**：新增 `CodeStmt::BlankLine` 与 `CodeLValue::Raw(String)`（`CodeLValue::raw`），为 M1.5 编译器提供显式空行与复杂左值逃生舱支持。
