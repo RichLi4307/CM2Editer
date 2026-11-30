@@ -57,7 +57,10 @@ impl CodeEmitter {
             CodeExpr::Unary { op, expr: inner } => match op {
                 UnaryOp::Neg => {
                     let rendered = Self::emit_expr(inner);
-                    if matches!(inner.as_ref(), CodeExpr::Binary { .. } | CodeExpr::Unary { .. }) {
+                    if matches!(
+                        inner.as_ref(),
+                        CodeExpr::Binary { .. } | CodeExpr::Unary { .. } | CodeExpr::RawExpr(_)
+                    ) {
                         format!("(-({rendered}))")
                     } else {
                         format!("(-{rendered})")
@@ -65,7 +68,15 @@ impl CodeEmitter {
                 }
                 UnaryOp::Not | UnaryOp::Plus => {
                     let rendered = Self::emit_expr(inner);
-                    if matches!(inner.as_ref(), CodeExpr::Binary { .. }) {
+                    if matches!(
+                        inner.as_ref(),
+                        CodeExpr::Binary { .. }
+                            | CodeExpr::RawExpr(_)
+                            | CodeExpr::Unary {
+                                op: UnaryOp::Not | UnaryOp::Plus,
+                                ..
+                            }
+                    ) {
                         format!("{}({rendered})", op.as_str())
                     } else {
                         format!("{}{rendered}", op.as_str())
@@ -157,6 +168,7 @@ impl CodeEmitter {
             CodeLValue::Index { base, key } => {
                 format!("{}[{}]", Self::emit_lvalue(base), Self::emit_expr(key))
             }
+            CodeLValue::Raw(raw) => raw.clone(),
         }
     }
 
@@ -217,7 +229,7 @@ impl CodeEmitter {
                 for entry in lines {
                     for line in entry.split('\n') {
                         let clean = line.trim_end_matches('\r');
-                        if clean.is_empty() {
+                        if clean.trim().is_empty() {
                             formatter.write_blank_line();
                         } else {
                             formatter.write_line(clean);
@@ -234,6 +246,9 @@ impl CodeEmitter {
                         formatter.write_line(&format!("# {clean}"));
                     }
                 }
+            }
+            CodeStmt::BlankLine => {
+                formatter.write_blank_line();
             }
         }
     }
@@ -260,6 +275,7 @@ impl CodeEmitter {
         let rendered = Self::emit_expr(expr);
         match expr {
             CodeExpr::Binary { .. }
+            | CodeExpr::RawExpr(_)
             | CodeExpr::Unary {
                 op: UnaryOp::Not | UnaryOp::Plus,
                 ..
@@ -270,36 +286,52 @@ impl CodeEmitter {
 
     fn emit_binary_left(left: &CodeExpr, parent_op: BinaryOp) -> String {
         let rendered = Self::emit_expr(left);
-        if let CodeExpr::Binary { op: left_op, .. } = left
-            && (left_op.precedence() < parent_op.precedence()
-                || (parent_op == BinaryOp::Pow && *left_op == BinaryOp::Pow))
-        {
-            return format!("({rendered})");
+        match left {
+            CodeExpr::RawExpr(_) => format!("({rendered})"),
+            CodeExpr::Unary {
+                op: UnaryOp::Not | UnaryOp::Plus,
+                ..
+            } if parent_op == BinaryOp::Pow => format!("({rendered})"),
+            CodeExpr::Binary { op: left_op, .. }
+                if left_op.precedence() < parent_op.precedence()
+                    || (parent_op == BinaryOp::Pow && *left_op == BinaryOp::Pow) =>
+            {
+                format!("({rendered})")
+            }
+            _ => rendered,
         }
-        rendered
     }
 
     fn emit_binary_right(right: &CodeExpr, parent_op: BinaryOp) -> String {
         let rendered = Self::emit_expr(right);
-        if let CodeExpr::Binary { op: right_op, .. } = right {
-            let needs_parens = right_op.precedence() < parent_op.precedence()
-                || (right_op.precedence() == parent_op.precedence()
-                    && !matches!(
+        match right {
+            CodeExpr::RawExpr(_) => format!("({rendered})"),
+            CodeExpr::Unary {
+                op: UnaryOp::Not | UnaryOp::Plus,
+                ..
+            } if parent_op == BinaryOp::Pow => format!("({rendered})"),
+            CodeExpr::Binary { op: right_op, .. } => {
+                let is_same_assoc = *right_op == parent_op
+                    && matches!(
                         parent_op,
                         BinaryOp::Pow
-                            | BinaryOp::Add
                             | BinaryOp::Mul
                             | BinaryOp::And
                             | BinaryOp::Or
                             | BinaryOp::Xor
                             | BinaryOp::ShortAnd
                             | BinaryOp::ShortOr
-                    ));
-            if needs_parens {
-                return format!("({rendered})");
+                    );
+                let needs_parens = right_op.precedence() < parent_op.precedence()
+                    || (right_op.precedence() == parent_op.precedence() && !is_same_assoc);
+                if needs_parens {
+                    format!("({rendered})")
+                } else {
+                    rendered
+                }
             }
+            _ => rendered,
         }
-        rendered
     }
 
     fn format_number(n: f64) -> String {
@@ -331,8 +363,8 @@ impl CodeEmitter {
                 '\\' => out.push_str("\\\\"),
                 '"' => out.push_str("\\\""),
                 '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
+                '\r' => {}
+                '\t' => out.push(' '),
                 other => out.push(other),
             }
         }
@@ -615,10 +647,10 @@ m2:
 
     #[test]
     fn test_string_escaping_and_utf8() {
-        let expr = CodeExpr::string("你好 \"世界\" \\ 换行\n回车\r制表\t");
+        let expr = CodeExpr::string("你好 \"世界\" \\ 换行\r\n回车\r制表\t结束");
         assert_eq!(
             CodeEmitter::emit_expr(&expr),
-            "\"你好 \\\"世界\\\" \\\\ 换行\\n回车\\r制表\\t\""
+            "\"你好 \\\"世界\\\" \\\\ 换行\\n回车制表 结束\""
         );
     }
 
@@ -1198,16 +1230,237 @@ for k in Range(1, 4)
         ]);
 
         let code = CodeEmitter::emit(&module);
-        assert!(code.starts_with("# 创建任务主线程\ntestmission = CreateThread(\"testmission\")\ntestmission:\n\tthread = _this\n"));
-        assert!(code.contains("\treset:\n\t\tif _stagechanged & _state.Position.stage == \"Apart\"\n\t\t\tthread.Goto(\"cp1\")\n"));
-        assert!(code.contains(
-            "\tcp1:\n\t\tarea = CreateArea(type=\"sphere\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120), r=1.6, compass=false)\n"
-        ));
-        assert!(code.contains("\t\tif r == 0\n\t\t\tposition = CreateList(stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-110))\n\t\telse\n\t\t\tposition = CreateList(stage=\"Residence\", x=(-18.21), y=(-0.09), z=(-123.92))\n"));
-        assert!(code.contains("\tcp5:\n\t\tmissionpanel.SetVisible(false)\n\t\tlastzone = null\n"));
+        let expected = "\
+# 创建任务主线程
+testmission = CreateThread(\"testmission\")
+testmission:
+\tthread = _this
+\tmissionpanel = CreateMissionPanel()
+\tsubtitles = CreateText()
+\tsubtitles.SetSize(50)
+\tsubtitles.SetAnchor(0.5, 0.4)
+\tsubtitles.SetFace(dilate=0.2)
+\tsubtitles.SetOutline(width=0.2)
+\tsubtitles.SetFrontLayer(true)
+\tthread.Goto(\"cp1\")
+\tresetthread = CreateListener(\"reset\")
+\treset:
+\t\tif _stagechanged & _state.Position.stage == \"Apart\"
+\t\t\tthread.Goto(\"cp1\")
+\tcp1:
+\t\tarea = CreateArea(type=\"sphere\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120), r=1.6, compass=false)
+\t\tzone = CreateZone(area)
+\t\tmissionpanel.SetVisible(true)
+\t\tmissionpanel.SetText(\"Flash your front and back\")
+\t\tmissionpanel.SetGaugeVisible(true)
+\t\tcondition = CreateCondition(\"[Exposed_Front,Exposed_Hip,!Exposed_All]\")
+\t\tlistener = CreateListenerLocal(\"generic_listener\", nextcheckpoint=\"cp1b\", maxduration=5, panelmode=2)
+\tcp1b:
+\t\tShowBlackscreen(fadein=0.2, duration=1.1, fadeout=0.2)
+\t\tsubtitles.Clear()
+\t\tsubtitles.Add(text=\"Click\", delay=0.5, fadein=0, duration=0.75, fadeout=0.1)
+\t\tlistener = CreateListener(\"wait_listener\", duration=0.5, thread=thread, nextcheckpoint=\"cp2\", zone=lastzone)
+\tcp2:
+\t\tDropItem(itemtype=\"Coat\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120))
+\t\tLockHandcuffs(handcuffstype=\"KeyHandcuff\", attachtoobject=false)
+\t\tPlaySoundEffect(\"Unlock\")
+\t\tr = RandomInt(2)
+\t\tif r == 0
+\t\t\tposition = CreateList(stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-110))
+\t\telse
+\t\t\tposition = CreateList(stage=\"Residence\", x=(-18.21), y=(-0.09), z=(-123.92))
+\t\tparameters = CreateList(zone=zone, position=position)
+\t\tlistener = CreateListenerLocal(\"generic_travellistener\", nextcheckpoint=\"cp3\", nextparameters=parameters)
+\tcp3:
+\t\tUnlockHandcuffs()
+\t\tCollectItem(itemtype=\"HandcuffKey\")
+\t\tzone = parameters.zone
+\t\tmissionpanel.SetText(\"Place a dildo\")
+\t\tcondition = CreateCondition(\"Item_Dildo>0\")
+\t\tlistener = CreateListenerLocal(\"generic_listener\", nextcheckpoint=\"cp4\", nextparameters=parameters)
+\tcp4:
+\t\tposition = parameters.position
+\t\tDropItem(itemtype=\"DildoFloor\", stage=position.stage, x=position.x, y=position.y, z=position.z, compass=false)
+\t\tlistener = CreateListenerLocal(\"generic_listener\", nextcheckpoint=\"cp5\", maxduration=6)
+\tcp5:
+\t\tmissionpanel.SetVisible(false)
+\t\tlastzone = null
+";
+        assert_eq!(code, expected);
         assert!(!code.contains("_result = null"));
         assert!(!code.contains("= ["));
         assert!(!code.contains("= {"));
         assert!(!code.contains("// "));
+    }
+
+    #[test]
+    fn test_p1_1_right_binary_same_level_different_op_and_add() {
+        let mul_floor = CodeExpr::binary(
+            CodeExpr::Number(2.0),
+            BinaryOp::Mul,
+            CodeExpr::binary(CodeExpr::Number(3.0), BinaryOp::FloorDiv, CodeExpr::Number(2.0)),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&mul_floor), "2 * (3 // 2)");
+
+        let mul_mod = CodeExpr::binary(
+            CodeExpr::ident("a"),
+            BinaryOp::Mul,
+            CodeExpr::binary(CodeExpr::ident("b"), BinaryOp::Mod, CodeExpr::ident("c")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&mul_mod), "a * (b % c)");
+
+        let mul_div = CodeExpr::binary(
+            CodeExpr::ident("a"),
+            BinaryOp::Mul,
+            CodeExpr::binary(CodeExpr::ident("b"), BinaryOp::Div, CodeExpr::ident("c")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&mul_div), "a * (b / c)");
+
+        let str_sub = CodeExpr::binary(
+            CodeExpr::string("v="),
+            BinaryOp::Add,
+            CodeExpr::binary(CodeExpr::Number(5.0), BinaryOp::Sub, CodeExpr::Number(2.0)),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&str_sub), "\"v=\" + (5 - 2)");
+
+        let str_add = CodeExpr::binary(
+            CodeExpr::string("s"),
+            BinaryOp::Add,
+            CodeExpr::binary(CodeExpr::Number(1.0), BinaryOp::Add, CodeExpr::Number(2.0)),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&str_add), "\"s\" + (1 + 2)");
+    }
+
+    #[test]
+    fn test_p1_2_raw_expr_parentheses_protection() {
+        let raw_mul = CodeExpr::binary(
+            CodeExpr::RawExpr("a + b".to_string()),
+            BinaryOp::Mul,
+            CodeExpr::ident("c"),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&raw_mul), "(a + b) * c");
+
+        let right_raw = CodeExpr::binary(
+            CodeExpr::ident("c"),
+            BinaryOp::Mul,
+            CodeExpr::RawExpr("a + b".to_string()),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&right_raw), "c * (a + b)");
+
+        let raw_not = CodeExpr::unary(UnaryOp::Not, CodeExpr::RawExpr("a == b".to_string()));
+        assert_eq!(CodeEmitter::emit_expr(&raw_not), "!(a == b)");
+
+        let raw_neg = CodeExpr::unary(UnaryOp::Neg, CodeExpr::RawExpr("a + b".to_string()));
+        assert_eq!(CodeEmitter::emit_expr(&raw_neg), "(-(a + b))");
+
+        let raw_member = CodeExpr::RawExpr("a + b".to_string()).member("x");
+        assert_eq!(CodeEmitter::emit_expr(&raw_member), "(a + b).x");
+
+        let raw_index = CodeExpr::RawExpr("a + b".to_string()).index(CodeExpr::Number(0.0));
+        assert_eq!(CodeEmitter::emit_expr(&raw_index), "(a + b)[0]");
+
+        let raw_method = CodeExpr::RawExpr("a + b".to_string()).method_call("Foo", vec![]);
+        assert_eq!(CodeEmitter::emit_expr(&raw_method), "(a + b).Foo()");
+    }
+
+    #[test]
+    fn test_p1_3_unary_pow_and_nested_unary_parentheses() {
+        let not_pow = CodeExpr::binary(
+            CodeExpr::unary(UnaryOp::Not, CodeExpr::ident("x")),
+            BinaryOp::Pow,
+            CodeExpr::Number(2.0),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&not_pow), "(!x) ** 2");
+
+        let plus_pow = CodeExpr::binary(
+            CodeExpr::unary(UnaryOp::Plus, CodeExpr::ident("x")),
+            BinaryOp::Pow,
+            CodeExpr::Number(2.0),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&plus_pow), "(+x) ** 2");
+
+        let pow_not = CodeExpr::binary(
+            CodeExpr::ident("a"),
+            BinaryOp::Pow,
+            CodeExpr::unary(UnaryOp::Not, CodeExpr::ident("b")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&pow_not), "a ** (!b)");
+
+        let plus_plus = CodeExpr::unary(
+            UnaryOp::Plus,
+            CodeExpr::unary(UnaryOp::Plus, CodeExpr::ident("x")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&plus_plus), "+(+x)");
+
+        let not_plus = CodeExpr::unary(
+            UnaryOp::Not,
+            CodeExpr::unary(UnaryOp::Plus, CodeExpr::ident("x")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&not_plus), "!(+x)");
+
+        let not_not = CodeExpr::unary(
+            UnaryOp::Not,
+            CodeExpr::unary(UnaryOp::Not, CodeExpr::ident("x")),
+        );
+        assert_eq!(CodeEmitter::emit_expr(&not_not), "!(!x)");
+    }
+
+    #[test]
+    fn test_blank_line_raw_lvalue_empty_blocks_and_edge_numbers() {
+        let module = CodeModule::new(vec![
+            CodeStmt::Assign {
+                target: CodeLValue::ident("list")
+                    .index(CodeExpr::Number(0.0))
+                    .member("x"),
+                op: AssignOp::Assign,
+                value: CodeExpr::Number(1.0),
+            },
+            CodeStmt::Assign {
+                target: CodeLValue::raw("custom[k].v"),
+                op: AssignOp::Assign,
+                value: CodeExpr::Number(1e16),
+            },
+            CodeStmt::BlankLine,
+            CodeStmt::If {
+                cond: CodeExpr::Bool(true),
+                then_body: vec![],
+                elseifs: vec![],
+                else_body: Some(vec![CodeStmt::ExprStmt(CodeExpr::Number(1e-6))]),
+            },
+            CodeStmt::While {
+                cond: CodeExpr::Bool(false),
+                body: vec![],
+            },
+            CodeStmt::For {
+                var: "i".to_string(),
+                iter: CodeExpr::Range {
+                    start: None,
+                    stop: Box::new(CodeExpr::Number(3.0)),
+                    step: None,
+                },
+                body: vec![],
+            },
+            CodeStmt::RawLines(vec![]),
+            CodeStmt::RawLines(vec!["a = 1\r\n   \t  \nb = 2".to_string()]),
+            CodeStmt::ExprStmt(CodeExpr::Number(f64::INFINITY)),
+            CodeStmt::ExprStmt(CodeExpr::Number(f64::NEG_INFINITY)),
+        ]);
+
+        let expected = "\
+list[0].x = 1
+custom[k].v = 10000000000000000
+
+if true
+else
+\t0.000001
+while false
+for i in Range(3)
+a = 1
+
+b = 2
+null
+null
+";
+        assert_eq!(CodeEmitter::emit(&module), expected);
     }
 }

@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1 Step 1 红队审计修复）
+
+- **AST 逃生舱与空行补充（`src/code_gen/ast.rs`）**：新增 `CodeStmt::BlankLine` 与 `CodeLValue::Raw(String)`（`CodeLValue::raw`），为 M1.5 编译器提供显式空行与复杂左值逃生舱支持。
+- **运算符优先级与 `RawExpr` 括号保护（`src/code_gen/emitter.rs`）**：
+  - 收紧 `emit_binary_right` 同级省略括号条件为 `*right_op == parent_op && matches!(parent_op, Pow | Mul | And | Or | Xor | ShortAnd | ShortOr)`，防止 `2 * (3 // 2)`、`a * (b % c)`、`a * (b / c)` 及动态字符串拼接 `"v=" + (5 - 2)` / `"s" + (1 + 2)` 语义漂移；
+  - 对嵌入 `Binary` / `Unary` / `Member` / `Index` / `MethodCall` 中的 `CodeExpr::RawExpr` 统一自动加括号保护；
+  - 修复 `Unary(Not | Plus)` 与 `**` 优先级交互（`(!x) ** 2`、`a ** (!b)`）及连续一元嵌套（`+(+x)`、`!(+x)`、`!(!x)`）括号保护。
+- **字符串转义与空白行归一化（`src/code_gen/emitter.rs`）**：`escape_string` 仅输出官方实证支持的 `\"`/`\\`/`\n`（`\r\n` 归一化为 `\n`、剥离孤立 `\r`、`\t` 转单个空格）；`RawLines` 将仅含空白字符的行归一化为不带前缀 Tab 的纯空行。
+- **回归测试补强**：将 `test_testmission_equivalent_emission` 升级为完整快照 `assert_eq!`，并新增 4 组 P1/P2/边界回归测试；`cargo test` 全套件（217 lib + 9 integration）通过，`cargo clippy --lib` 0 warnings。
+
 ### 新增（v3 M1 Step 1：.code AST 与权威发射器）
 
 - **M1.1 封存备份与增量挂载**：创建 Git 备份标签 `backup/v2-final-before-v3` 封存 v2 现状；在 `src/code_gen/` 下增量新增 `ast.rs` 与 `emitter.rs` 并导出至 `src/code_gen/mod.rs`，保留旧 v2 代码与 UI 编译不破坏既有功能。

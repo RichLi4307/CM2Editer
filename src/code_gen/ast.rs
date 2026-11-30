@@ -94,12 +94,19 @@ pub enum CodeLValue {
         /// 键表达式
         key: Box<CodeExpr>,
     },
+    /// 原生左值逃生舱（供复杂手写左值原样发射）
+    Raw(String),
 }
 
 impl CodeLValue {
     /// 构造变量左值
     pub fn ident(name: &str) -> Self {
         Self::Ident(name.to_string())
+    }
+
+    /// 构造原生左值逃生舱
+    pub fn raw(expr: &str) -> Self {
+        Self::Raw(expr.to_string())
     }
 
     /// 在当前左值上追加成员属性访问 `.field`
@@ -170,6 +177,8 @@ pub enum CodeStmt {
     RawLines(Vec<String>),
     /// 单行或多行 `#` 注释（绝不使用 `//`）
     Comment(String),
+    /// 显式空行（发射为不带缩进前缀的纯空行）
+    BlankLine,
 }
 
 /// 一元运算符
@@ -480,6 +489,12 @@ mod tests {
     fn test_ast_json_roundtrip() {
         let module = CodeModule::new(vec![
             CodeStmt::Comment("header".to_string()),
+            CodeStmt::BlankLine,
+            CodeStmt::Assign {
+                target: CodeLValue::raw("arr[i].field"),
+                op: AssignOp::Assign,
+                value: CodeExpr::Number(42.0),
+            },
             CodeStmt::Assign {
                 target: CodeLValue::ident("t"),
                 op: AssignOp::Assign,

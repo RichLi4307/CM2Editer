@@ -12,7 +12,7 @@
 - v0.3.0-alpha 已发布，当前进入 **v0.4.0** 开发。
 - P3.4 UI 设计规范落地：**阶段 A（令牌化）、B（TokenButton/TokenComboBox）、C（i18n 守卫）**已完成；吸附式窗口方案已移出 P3.4，作为 v0.4.0 分支/RFC 试点。
 - P3.1 手动冒烟测试：因当前 UX 仍在重构中，暂不继续执行，待 B/C/D 阶段完成后再复测。
-- 自动化测试：`cargo test --lib` **213 项通过**；`cargo test` 完整套件（213 lib + 9 integration）全部通过。
+- 自动化测试：`cargo test --lib` **217 项通过**；`cargo test` 完整套件（217 lib + 9 integration）全部通过。
 - `cargo clippy --lib` **0 warnings**。
 
 ---
@@ -62,7 +62,7 @@
 
 ### 自动化测试
 
-- **库单元测试**：`cargo test --lib` **192 项全部通过**。新增核心覆盖包括：
+- **库单元测试**：`cargo test --lib` **217 项全部通过**。新增核心覆盖包括：
   - 图序列化/反序列化、项目生命周期（新建/保存/打开/导出/重命名/删除）。
   - 画布、节点渲染、交互、DataFlow 边命中。
   - 节点库搜索、收藏、场景分类覆盖。
@@ -120,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-01 | 修复 | 完成 M1.1–M1.2 红队审计修复：`ast.rs` 新增 `CodeStmt::BlankLine` 与 `CodeLValue::Raw(String)`；`emitter.rs` 修复 `Mul`/`Add` 右侧同级不同运算符与字符串拼接括号保护、`RawExpr` 优先级隔离、`Unary(Not\|Plus)` 与 `**` 交互及连续一元嵌套括号、`escape_string` 仅输出官方证实的 `\"`/`\\`/`\n`（剥离 `\r`、`\t` 转空格）、`RawLines` 空白行归一化，并将 `testmission` 校验升级为完整快照 `assert_eq!` 与新增 4 组 P1/P2 回归单测；`cargo test`（217 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | M1.1–M1.2 | 实施 v3 架构 **M1 Step 1**：创建备份标签 `backup/v2-final-before-v3`；扩展 `formatter.rs`（`write_blank_line`）；新增 `src/code_gen/ast.rs`（`CodeModule`/`CodeStmt`/`CodeExpr`/`CallArg`/14 级运算符，全部 derive `Serialize`/`Deserialize`）与 `src/code_gen/emitter.rs`（`CodeEmitter`，锁死 Tab 缩进、仅标签带 `:`、`#` 注释、字符串转义、`(-x)` 保护、无 `[...]`/`{...}` 字面量、无冗余 `_result = null` 与位置/命名参数混用），导出至 `src/code_gen/mod.rs`；`cargo test` 全套件（213 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-11-30 | 文档 | 确定 M2 前端采用 **Tauri v2 + React/TS + Tailwind CSS + React Flow (`@xyflow/react`) + CodeMirror 6** 选型（暂未实施代码），同步更新 `docs/TODO_M2_api_and_compiler.md`、`docs/TODO_M1_graph_kernel.md`、`docs/TODO_M3_macro_lowering.md`、`docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
 | 2026-11-30 | 文档 | 修正 M1–M3 分阶段 TODO 为「v3 推倒重来架构（不适配 v2.0，均暂未实施）」：重写 `docs/TODO_M1_graph_kernel.md`（纯后端 `CodeAst`/`CodeEmitter` + 单一声明式 `ApiCatalog` + `MissionModule` & `~15` 原语 + 双逃生舱 + JSON v3.0）、`docs/TODO_M2_api_and_compiler.md`（v3 UI 重建）与 `docs/TODO_M3_macro_lowering.md`（任务宏 + AST 降级），同步更新 `docs/TODO.md` 与 `CHANGELOG.md` | 已完成 |
