@@ -1,6 +1,6 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器
 
-> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1–3（M1.1–M1.4）已完成**，Step 4–5 待实施）  
+> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1–4（M1.1–M1.5）已完成**，Step 5 待实施）  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**。彻底废弃旧 `ContainerGraph`、`188` 变体硬编码 `NodeType`、双轨手写 `definitions.rs` + `method_registry.rs` 与字符串拼接式 `generator.rs`，直接启用 **`version: "3.0"`**。
 
 ---
@@ -121,16 +121,16 @@
    - 吸收 M1.3 红队复检备忘：端口类型兼容规则允许 `List` ↔ `Vector`/`Quaternion`/`Color` 双向互通；
    - 提供 `ProjectSymbolTable` 与 `validate_project` 多文件符号表校验入口，支持跨 `.code` 文件引用校验与重名拦截。
 
-### M1.5 编译器核心（`MissionModule` → `CodeAst` → `.code`）
+### M1.5 编译器核心（`MissionModule` → `CodeAst` → `.code`，`src/code_gen/lower.rs`）✅
 
-- 完整编译管线：`GraphValidator::validate` → `lower_module_to_ast(&module, &catalog) -> Result<CodeModule>` → `CodeEmitter::emit(&ast) -> String`。
-- **关键编译规则**：
+- [x] 完整编译管线：`GraphValidator::validate_*` → `lower_module_to_ast(&module, &catalog) -> Result<CodeModule>` → `CodeEmitter::emit(&ast) -> String`（导出 `compile_module` 与 `compile_module_with_symbols`）。
+- [x] **关键编译规则**：
   - `init` 块按 0 缩进发射到模块顶部；
-  - `MissionFlow` 发射为顶层 `var_name = CreateThread("flow_name")`（若 `auto_start`）+ 外层 `flow_name:`（写入 `thread = _this` 与 `shared_vars` 初始化 + 进入首阶段）+ 缩进嵌套的各个 `PhaseBlock` 子标签；
+  - `MissionFlow` 发射为顶层 `var_name = CreateThread("flow_name")`（若 `auto_start`）+ 外层 `flow_name:`（写入 `thread = _this` 与 `shared_vars` 初始化 + `init_body` + 未显式跳转时自动进入首阶段）+ 嵌套 `local_listeners` + 缩进嵌套的各个 `PhaseBlock` 子标签；
   - `functions` 与独立 `listeners` 发射为不带 `thread = _this` 的标签体（避免向上透写污染外层 `thread`）；
-  - `ApiCall` / `MethodCall` / `SpawnThread` / `SpawnListener` 全部经由单一声明式发射器生成 `CallArg::Positional` 与 `CallArg::Named`；
+  - `ApiCall` / `MethodCall` / `SpawnThread` / `SpawnListener` 全部经由单一声明式发射器严格按 `params` 声明顺序生成 `CallArg::Positional` 与 `CallArg::Named`（支持 `omit_if_default` 省略、可选位置参数不补 `null` 与 `MethodCall` 重载消歧）；
   - `If` 依次发射 `then_body` / `elseifs` / `else_body`，随后顺序跟进 `out_next`；`Goto` 发射 `{thread_expr}.Goto(...)` 后继续跟进 `out_flow`；
-  - `ParamValue::Expr` 包装为 `CodeExpr::RawExpr`，`RawCode` 包装为 `CodeStmt::RawLines`。
+  - `ParamValue::Expr` 包装为 `CodeExpr::RawExpr`，`RawCode` 包装为 `CodeStmt::RawLines`，`StateQuery` 降级为 `_state.*` 原生表达式。
 
 ### M1.6 v3.0 序列化、工程管理与黄金快照测试
 
@@ -147,7 +147,7 @@
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
 | **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法（含 P0/P1/P2 红队修复），11 项新增单测 + 全仓 228 lib + 9 integration 全部通过 |
 | **Step 3** | M1.4 | ✅ 已完成 — `MissionModule` / `NodeKind` / Tagged `ParamValue` / `GraphValidator` / `ProjectSymbolTable` 完成（`src/graph/v3/`），9 项新增单测 + 全仓 237 lib + 9 integration 全部通过 |
-| **Step 4** | M1.5 | `lower_module_to_ast` 编译器核心完成，覆盖控制流/逃生舱/声明式调用/嵌套阶段生成 |
+| **Step 4** | M1.5 | ✅ 已完成 — `lower_module_to_ast` / `compile_module` / `compile_module_with_symbols` 编译器核心完成（`src/code_gen/lower.rs`），8 项新增单测（含类 `testmission` 黄金快照）+ 全仓 245 lib + 9 integration 全部通过 |
 | **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |
 
 ---

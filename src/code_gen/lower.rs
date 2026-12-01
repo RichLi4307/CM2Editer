@@ -1,0 +1,2081 @@
+//! v3 编译器核心：`MissionModule` → `CodeModule`（AST）→ `.code` 文本
+//!
+//! 完整编译管线：
+//! `GraphValidator::validate_*` → [`lower_module_to_ast`] → [`CodeEmitter::emit`]
+
+use super::ast::{
+    AssignOp as AstAssignOp, CallArg, CodeExpr, CodeLValue, CodeModule, CodeStmt, LabelDef,
+};
+use super::emitter::CodeEmitter;
+use crate::api::catalog::{ApiCatalog, ApiDefaultValue, ApiEntry, ApiEntryKind, ArgStyle};
+use crate::error::{FlowError, Result};
+use crate::graph::v3::{
+    AssignOp as GraphAssignOp, BlockGraph, CosplayCheckMode, EdgeKind, GraphValidator,
+    ListenerBlock, MissionFlow, MissionModule, Node, NodeKind, ParamValue, ProjectSymbolTable,
+    StateQueryKind, is_valid_code_ident,
+};
+use std::collections::{HashMap, HashSet};
+
+/// 将已验证或待编译的 v3 [`MissionModule`] 降级为权威 `.code` AST（[`CodeModule`]）
+pub fn lower_module_to_ast(module: &MissionModule, catalog: &ApiCatalog) -> Result<CodeModule> {
+    let mut stmts = Vec::new();
+
+    // 1. 模块顶层 0 缩进初始化块
+    let mut init_stmts = lower_block_graph(&module.init, catalog, "_this")?;
+    stmts.append(&mut init_stmts);
+
+    // 2. 自动启动的主线程声明：var_name = CreateThread("flow_name")
+    for flow in &module.flows {
+        if flow.auto_start {
+            stmts.push(CodeStmt::Assign {
+                target: CodeLValue::ident(&flow.var_name),
+                op: AstAssignOp::Assign,
+                value: CodeExpr::call("CreateThread", vec![CallArg::pos(CodeExpr::string(&flow.name))]),
+            });
+        }
+    }
+
+    // 3. 自动启动的顶层监听器声明
+    for listener in &module.listeners {
+        if listener.auto_spawn {
+            stmts.push(build_listener_spawn_stmt(listener));
+        }
+    }
+
+    // 4. 顶层 MissionFlow 状态机
+    for flow in &module.flows {
+        if !stmts.is_empty() {
+            stmts.push(CodeStmt::BlankLine);
+        }
+        stmts.push(CodeStmt::Label(lower_mission_flow(flow, catalog)?));
+    }
+
+    // 5. 独立可复用函数 / 通用回调标签（不生成 CreateThread，也不注入 thread = _this）
+    for func in &module.functions {
+        if !stmts.is_empty() {
+            stmts.push(CodeStmt::BlankLine);
+        }
+        let body = lower_block_graph(&func.body, catalog, "_this")?;
+        stmts.push(CodeStmt::Label(LabelDef::new(&func.name, body)));
+    }
+
+    // 6. 顶层独立监听器标签（不注入 thread = _this）
+    for listener in &module.listeners {
+        if !stmts.is_empty() {
+            stmts.push(CodeStmt::BlankLine);
+        }
+        let body = lower_block_graph(&listener.body, catalog, "_this")?;
+        stmts.push(CodeStmt::Label(LabelDef::new(&listener.name, body)));
+    }
+
+    Ok(CodeModule::new(stmts))
+}
+
+/// 验证并编译单个 [`MissionModule`] 为 `.code` 文本
+pub fn compile_module(module: &MissionModule, catalog: &ApiCatalog) -> Result<String> {
+    let report = GraphValidator::validate_module(module, catalog);
+    if !report.is_ok() {
+        return Err(format_validation_error(&report.errors()));
+    }
+    let ast = lower_module_to_ast(module, catalog)?;
+    Ok(CodeEmitter::emit(&ast))
+}
+
+/// 在多文件工程符号表上下文下验证并编译 [`MissionModule`] 为 `.code` 文本
+pub fn compile_module_with_symbols(
+    module: &MissionModule,
+    catalog: &ApiCatalog,
+    symbols: &ProjectSymbolTable,
+) -> Result<String> {
+    let report = GraphValidator::validate_module_with_symbols(module, catalog, symbols);
+    if !report.is_ok() {
+        return Err(format_validation_error(&report.errors()));
+    }
+    let ast = lower_module_to_ast(module, catalog)?;
+    Ok(CodeEmitter::emit(&ast))
+}
+
+fn format_validation_error(errors: &[&crate::graph::v3::ValidationIssue]) -> FlowError {
+    let joined = errors
+        .iter()
+        .map(|i| format!("[{}] {}", i.code, i.message))
+        .collect::<Vec<_>>()
+        .join("; ");
+    FlowError::Validation(joined)
+}
+
+fn lower_mission_flow(flow: &MissionFlow, catalog: &ApiCatalog) -> Result<LabelDef> {
+    let mut body = Vec::new();
+
+    // 状态机主标签首行注入当前线程引用，供各嵌套阶段与监听器共享
+    body.push(CodeStmt::Assign {
+        target: CodeLValue::ident("thread"),
+        op: AstAssignOp::Assign,
+        value: CodeExpr::ident("_this"),
+    });
+
+    // 跨阶段持久共享变量初始化
+    for var in &flow.shared_vars {
+        let init_expr = lower_standalone_param_value(&var.init);
+        body.push(CodeStmt::Assign {
+            target: CodeLValue::ident(&var.name),
+            op: AstAssignOp::Assign,
+            value: init_expr,
+        });
+    }
+
+    // 主标签初始化流
+    let mut init_stmts = lower_block_graph(&flow.init_body, catalog, "thread")?;
+    body.append(&mut init_stmts);
+
+    // 若存在阶段且 init_body 未显式 Goto，则自动跳转进入首阶段
+    let has_explicit_goto = flow
+        .init_body
+        .nodes
+        .iter()
+        .any(|n| matches!(n.kind, NodeKind::Goto { .. }));
+    if !has_explicit_goto && let Some(first_phase) = flow.phases.first() {
+        body.push(CodeStmt::ExprStmt(CodeExpr::ident("thread").method_call(
+            "Goto",
+            vec![CallArg::pos(CodeExpr::string(&first_phase.name))],
+        )));
+    }
+
+    // 绑定在状态机主标签作用域内的嵌套监听器
+    for listener in &flow.local_listeners {
+        if listener.auto_spawn {
+            body.push(build_listener_spawn_stmt(listener));
+        }
+        let listener_body = lower_block_graph(&listener.body, catalog, "thread")?;
+        body.push(CodeStmt::Label(LabelDef::new(&listener.name, listener_body)));
+    }
+
+    // 嵌套阶段子标签
+    for phase in &flow.phases {
+        let mut phase_body = lower_block_graph(&phase.body, catalog, "thread")?;
+        for local_listener in &phase.local_listeners {
+            if local_listener.auto_spawn {
+                phase_body.push(build_listener_spawn_stmt(local_listener));
+            }
+            let listener_body = lower_block_graph(&local_listener.body, catalog, "thread")?;
+            phase_body.push(CodeStmt::Label(LabelDef::new(
+                &local_listener.name,
+                listener_body,
+            )));
+        }
+        body.push(CodeStmt::Label(LabelDef::new(&phase.name, phase_body)));
+    }
+
+    Ok(LabelDef::new(&flow.name, body))
+}
+
+fn build_listener_spawn_stmt(listener: &ListenerBlock) -> CodeStmt {
+    let mut args = vec![CallArg::pos(CodeExpr::string(&listener.name))];
+    if listener.kind.is_event()
+        && let Some(evt) = &listener.event_name
+    {
+        args.push(CallArg::pos(CodeExpr::string(evt)));
+    }
+    let call_expr = CodeExpr::call(listener.kind.code_name(), args);
+    match &listener.var_name {
+        Some(var_name) if !var_name.trim().is_empty() => CodeStmt::Assign {
+            target: CodeLValue::ident(var_name),
+            op: AstAssignOp::Assign,
+            value: call_expr,
+        },
+        _ => CodeStmt::ExprStmt(call_expr),
+    }
+}
+
+fn lower_block_graph(
+    graph: &BlockGraph,
+    catalog: &ApiCatalog,
+    default_thread_expr: &str,
+) -> Result<Vec<CodeStmt>> {
+    let Some(entry_id) = graph.entry_node_id(catalog) else {
+        return Ok(Vec::new());
+    };
+    let mut lowerer = BlockLowerer::new(graph, catalog, default_thread_expr);
+    lowerer.lower_flow_chain(entry_id, None)
+}
+
+struct BlockLowerer<'a> {
+    graph: &'a BlockGraph,
+    catalog: &'a ApiCatalog,
+    default_thread_expr: &'a str,
+    referenced_outputs: HashSet<(String, String)>,
+    bound_outputs: HashMap<(String, String), String>,
+    visited_flow: HashSet<String>,
+    eval_stack: HashSet<String>,
+}
+
+impl<'a> BlockLowerer<'a> {
+    fn new(
+        graph: &'a BlockGraph,
+        catalog: &'a ApiCatalog,
+        default_thread_expr: &'a str,
+    ) -> Self {
+        let mut referenced_outputs = HashSet::new();
+        for edge in &graph.edges {
+            if edge.kind == EdgeKind::Data {
+                referenced_outputs.insert((edge.from.node.clone(), edge.from.port.clone()));
+            }
+        }
+        for node in &graph.nodes {
+            for val in node.params.values() {
+                collect_param_refs(val, &mut referenced_outputs);
+            }
+        }
+        Self {
+            graph,
+            catalog,
+            default_thread_expr,
+            referenced_outputs,
+            bound_outputs: HashMap::new(),
+            visited_flow: HashSet::new(),
+            eval_stack: HashSet::new(),
+        }
+    }
+
+    fn lower_flow_chain(
+        &mut self,
+        start_node_id: &str,
+        stop_node_id: Option<&str>,
+    ) -> Result<Vec<CodeStmt>> {
+        let mut stmts = Vec::new();
+        let mut current = Some(start_node_id.to_string());
+
+        while let Some(node_id) = current {
+            if stop_node_id == Some(node_id.as_str()) {
+                break;
+            }
+            if !self.visited_flow.insert(node_id.clone()) {
+                break;
+            }
+
+            let Some(node) = self.graph.get_node(&node_id) else {
+                return Err(FlowError::NodeNotFound(node_id));
+            };
+
+            current = self.lower_flow_node(node, stop_node_id, &mut stmts)?;
+        }
+
+        Ok(stmts)
+    }
+
+    fn lower_flow_node(
+        &mut self,
+        node: &Node,
+        stop_node_id: Option<&str>,
+        out: &mut Vec<CodeStmt>,
+    ) -> Result<Option<String>> {
+        match &node.kind {
+            NodeKind::If { elseif_count } => {
+                let cond = self
+                    .resolve_optional_input(node, "cond")?
+                    .unwrap_or(CodeExpr::Bool(false));
+                let next_target = self.next_flow_target(&node.id, "out_next");
+                let branch_stop = next_target.as_deref().or(stop_node_id);
+
+                let then_body = match self.next_flow_target(&node.id, "out_true") {
+                    Some(target) => self.lower_flow_chain(&target, branch_stop)?,
+                    None => Vec::new(),
+                };
+
+                let mut elseifs = Vec::new();
+                for i in 0..*elseif_count {
+                    let ei_cond = self
+                        .resolve_optional_input(node, &format!("elseif_cond_{i}"))?
+                        .unwrap_or(CodeExpr::Bool(false));
+                    let ei_body = match self.next_flow_target(&node.id, &format!("elseif_{i}")) {
+                        Some(target) => self.lower_flow_chain(&target, branch_stop)?,
+                        None => Vec::new(),
+                    };
+                    elseifs.push((ei_cond, ei_body));
+                }
+
+                let else_body = match self.next_flow_target(&node.id, "out_false") {
+                    Some(target) => Some(self.lower_flow_chain(&target, branch_stop)?),
+                    None => None,
+                };
+
+                out.push(CodeStmt::If {
+                    cond,
+                    then_body,
+                    elseifs,
+                    else_body,
+                });
+                Ok(next_target)
+            }
+            NodeKind::While => {
+                let cond = self
+                    .resolve_optional_input(node, "cond")?
+                    .unwrap_or(CodeExpr::Bool(false));
+                let next_target = self.next_flow_target(&node.id, "out_next");
+                let body_stop = next_target.as_deref().or(stop_node_id);
+                let body = match self.next_flow_target(&node.id, "out_body") {
+                    Some(target) => self.lower_flow_chain(&target, body_stop)?,
+                    None => Vec::new(),
+                };
+                out.push(CodeStmt::While { cond, body });
+                Ok(next_target)
+            }
+            NodeKind::For { var } => {
+                let iter = self
+                    .resolve_optional_input(node, "iter")?
+                    .unwrap_or(CodeExpr::Range {
+                        start: None,
+                        stop: Box::new(CodeExpr::Number(0.0)),
+                        step: None,
+                    });
+                let next_target = self.next_flow_target(&node.id, "out_next");
+                let body_stop = next_target.as_deref().or(stop_node_id);
+                let body = match self.next_flow_target(&node.id, "out_body") {
+                    Some(target) => self.lower_flow_chain(&target, body_stop)?,
+                    None => Vec::new(),
+                };
+                out.push(CodeStmt::For {
+                    var: var.clone(),
+                    iter,
+                    body,
+                });
+                Ok(next_target)
+            }
+            NodeKind::Break => {
+                out.push(CodeStmt::Break);
+                Ok(None)
+            }
+            NodeKind::Return { has_value } => {
+                let expr = if *has_value {
+                    self.resolve_optional_input(node, "value")?
+                } else {
+                    None
+                };
+                out.push(CodeStmt::Return(expr));
+                Ok(None)
+            }
+            NodeKind::Goto {
+                thread_expr,
+                target_label,
+            } => {
+                let target_obj = self.resolve_goto_thread(node, thread_expr.as_deref())?;
+                let mut args = vec![CallArg::pos(CodeExpr::string(target_label))];
+                self.append_variadic_and_map_args(node, "args", "params", &mut args)?;
+                out.push(CodeStmt::ExprStmt(target_obj.method_call("Goto", args)));
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::SetVar { target, op } => {
+                let value = self
+                    .resolve_optional_input(node, "value")?
+                    .unwrap_or(CodeExpr::Null);
+                let lvalue = if is_valid_code_ident(target.trim()) {
+                    CodeLValue::ident(target.trim())
+                } else {
+                    CodeLValue::raw(target.trim())
+                };
+                out.push(CodeStmt::Assign {
+                    target: lvalue,
+                    op: map_assign_op(*op),
+                    value,
+                });
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::GlobalVar { name, .. } => {
+                let expr = self.build_scoped_var_call("Global", name, node)?;
+                self.emit_call_with_optional_binding(node, "out_value", expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::LocalVar { name, .. } => {
+                let expr = self.build_scoped_var_call("Local", name, node)?;
+                self.emit_call_with_optional_binding(node, "out_value", expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::ApiCall { api_id } => {
+                let entry = self.catalog.get(api_id).ok_or_else(|| {
+                    FlowError::Validation(format!("unknown ApiCatalog id `{api_id}`"))
+                })?;
+                let expr = self.lower_api_call_expr(node, entry)?;
+                let primary_out = entry
+                    .outputs
+                    .first()
+                    .map_or("out_result", |p| p.id.as_str());
+                self.emit_call_with_optional_binding(node, primary_out, expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::MethodCall {
+                object_type,
+                method,
+            } => {
+                let expr =
+                    self.lower_method_call_expr(node, object_type.as_deref(), method)?;
+                let primary_out = self.primary_method_output_port(object_type.as_deref(), method);
+                self.emit_call_with_optional_binding(node, &primary_out, expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::SpawnThread { target_label } => {
+                let label_expr = match target_label {
+                    Some(label) => CodeExpr::string(label),
+                    None => self
+                        .resolve_optional_input(node, "label")?
+                        .unwrap_or(CodeExpr::string("")),
+                };
+                let mut args = vec![CallArg::pos(label_expr)];
+                self.append_variadic_and_map_args(node, "args", "params", &mut args)?;
+                let expr = CodeExpr::call("CreateThread", args);
+                self.emit_call_with_optional_binding(node, "out_thread", expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::SpawnListener {
+                listener_kind,
+                target_label,
+                event_name,
+            } => {
+                let label_expr = match target_label {
+                    Some(label) => CodeExpr::string(label),
+                    None => self
+                        .resolve_optional_input(node, "label")?
+                        .unwrap_or(CodeExpr::string("")),
+                };
+                let mut args = vec![CallArg::pos(label_expr)];
+                if listener_kind.is_event() {
+                    let evt_expr = match event_name {
+                        Some(evt) if !evt.trim().is_empty() => CodeExpr::string(evt),
+                        _ => self
+                            .resolve_optional_input(node, "event_name")?
+                            .unwrap_or(CodeExpr::string("")),
+                    };
+                    args.push(CallArg::pos(evt_expr));
+                }
+                self.append_variadic_and_map_args(node, "args", "params", &mut args)?;
+                let expr = CodeExpr::call(listener_kind.code_name(), args);
+                self.emit_call_with_optional_binding(node, "out_listener", expr, out);
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::RawCode { lines } => {
+                out.push(CodeStmt::RawLines(lines.clone()));
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::Macro { macro_id } => {
+                out.push(CodeStmt::Comment(format!("TODO(M3 macro): {macro_id}")));
+                Ok(self.next_flow_target(&node.id, "out_flow"))
+            }
+            NodeKind::StateQuery { .. }
+            | NodeKind::LiteralOrExpr { .. }
+            | NodeKind::Comment { .. }
+            | NodeKind::Group { .. } => Ok(None),
+        }
+    }
+
+    fn emit_call_with_optional_binding(
+        &mut self,
+        node: &Node,
+        primary_output_port: &str,
+        expr: CodeExpr,
+        out: &mut Vec<CodeStmt>,
+    ) {
+        let bound_port = self.find_referenced_output_port(node, primary_output_port);
+        let var_name = if let Some(explicit) = &node.result_var {
+            Some(explicit.clone())
+        } else {
+            bound_port
+                .as_deref()
+                .map(|port| sanitize_var_name(&format!("v_{}_{}", node.id, port)))
+        };
+
+        if let Some(var) = var_name {
+            let key_port = bound_port.unwrap_or_else(|| primary_output_port.to_string());
+            self.bound_outputs
+                .insert((node.id.clone(), key_port), var.clone());
+            if let Some(explicit) = &node.result_var {
+                self.bound_outputs
+                    .insert((node.id.clone(), primary_output_port.to_string()), explicit.clone());
+            }
+            out.push(CodeStmt::Assign {
+                target: CodeLValue::ident(&var),
+                op: AstAssignOp::Assign,
+                value: expr,
+            });
+        } else {
+            out.push(CodeStmt::ExprStmt(expr));
+        }
+    }
+
+    fn find_referenced_output_port(&self, node: &Node, primary_output_port: &str) -> Option<String> {
+        if self
+            .referenced_outputs
+            .contains(&(node.id.clone(), primary_output_port.to_string()))
+        {
+            return Some(primary_output_port.to_string());
+        }
+        node.output_ports(self.catalog)
+            .into_iter()
+            .find(|p| {
+                p.port_type.is_data()
+                    && self
+                        .referenced_outputs
+                        .contains(&(node.id.clone(), p.id.clone()))
+            })
+            .map(|p| p.id)
+    }
+
+    fn next_flow_target(&self, node_id: &str, port_id: &str) -> Option<String> {
+        self.graph
+            .edges
+            .iter()
+            .find(|e| {
+                e.kind == EdgeKind::Flow && e.from.node == node_id && e.from.port == port_id
+            })
+            .map(|e| e.to.node.clone())
+    }
+
+    fn incoming_data_source(&self, node_id: &str, port_id: &str) -> Option<(String, String)> {
+        self.graph
+            .edges
+            .iter()
+            .find(|e| e.kind == EdgeKind::Data && e.to.node == node_id && e.to.port == port_id)
+            .map(|e| (e.from.node.clone(), e.from.port.clone()))
+    }
+
+    fn resolve_optional_input(&mut self, node: &Node, port_id: &str) -> Result<Option<CodeExpr>> {
+        if let Some((from_node, from_port)) = self.incoming_data_source(&node.id, port_id) {
+            let expr = self.eval_output_expr(&from_node, &from_port)?;
+            return Ok(Some(expr));
+        }
+        if let Some(val) = node.params.get(port_id) {
+            return Ok(Some(self.eval_param_value(val)?));
+        }
+        Ok(None)
+    }
+
+    fn resolve_goto_thread(
+        &mut self,
+        node: &Node,
+        thread_expr: Option<&str>,
+    ) -> Result<CodeExpr> {
+        if let Some(expr) = self.resolve_optional_input(node, "thread")? {
+            return Ok(expr);
+        }
+        match thread_expr.map(str::trim) {
+            Some(raw) if !raw.is_empty() => Ok(raw_or_ident(raw)),
+            _ => Ok(raw_or_ident(self.default_thread_expr)),
+        }
+    }
+
+    fn build_scoped_var_call(
+        &mut self,
+        func: &str,
+        var_name: &str,
+        node: &Node,
+    ) -> Result<CodeExpr> {
+        let mut args = vec![CallArg::pos(CodeExpr::string(var_name))];
+        if let Some(val_expr) = self.resolve_optional_input(node, "value")? {
+            args.push(CallArg::pos(val_expr));
+        }
+        Ok(CodeExpr::call(func, args))
+    }
+
+    fn append_variadic_and_map_args(
+        &mut self,
+        node: &Node,
+        variadic_port: &str,
+        map_port: &str,
+        args: &mut Vec<CallArg>,
+    ) -> Result<()> {
+        if let Some((from_node, from_port)) = self.incoming_data_source(&node.id, variadic_port) {
+            args.push(CallArg::pos(self.eval_output_expr(&from_node, &from_port)?));
+        } else if let Some(val) = node.params.get(variadic_port) {
+            self.push_variadic_param_value(val, args)?;
+        }
+
+        if let Some(val) = node.params.get(map_port) {
+            self.push_expanded_map_value(val, args)?;
+        }
+        Ok(())
+    }
+
+    fn push_variadic_param_value(
+        &mut self,
+        val: &ParamValue,
+        args: &mut Vec<CallArg>,
+    ) -> Result<()> {
+        match val {
+            ParamValue::Null => {}
+            ParamValue::List(items) => {
+                for item in items {
+                    args.push(CallArg::pos(self.eval_param_value(item)?));
+                }
+            }
+            other => {
+                args.push(CallArg::pos(self.eval_param_value(other)?));
+            }
+        }
+        Ok(())
+    }
+
+    fn push_expanded_map_value(
+        &mut self,
+        val: &ParamValue,
+        args: &mut Vec<CallArg>,
+    ) -> Result<()> {
+        match val {
+            ParamValue::Null => {}
+            ParamValue::Map(entries) => {
+                for (k, v) in entries {
+                    args.push(CallArg::named(k, self.eval_param_value(v)?));
+                }
+            }
+            other => {
+                args.push(CallArg::pos(self.eval_param_value(other)?));
+            }
+        }
+        Ok(())
+    }
+
+    fn eval_param_value(&mut self, val: &ParamValue) -> Result<CodeExpr> {
+        match val {
+            ParamValue::Null => Ok(CodeExpr::Null),
+            ParamValue::Ref { node, port } => self.eval_output_expr(node, port),
+            ParamValue::Expr(raw) => Ok(CodeExpr::RawExpr(raw.clone())),
+            ParamValue::Literal(lit) => Ok(lower_api_default(lit)),
+            ParamValue::List(items) => {
+                let mut args = Vec::with_capacity(items.len());
+                for item in items {
+                    args.push(CallArg::pos(self.eval_param_value(item)?));
+                }
+                Ok(CodeExpr::CreateList(args))
+            }
+            ParamValue::Map(entries) => {
+                let mut args = Vec::with_capacity(entries.len());
+                for (k, v) in entries {
+                    args.push(CallArg::named(k, self.eval_param_value(v)?));
+                }
+                Ok(CodeExpr::CreateList(args))
+            }
+        }
+    }
+
+    fn eval_output_expr(&mut self, node_id: &str, port_id: &str) -> Result<CodeExpr> {
+        if let Some(bound_var) = self
+            .bound_outputs
+            .get(&(node_id.to_string(), port_id.to_string()))
+        {
+            return Ok(CodeExpr::ident(bound_var));
+        }
+
+        if !self.eval_stack.insert(node_id.to_string()) {
+            return Err(FlowError::CycleDetected(vec![node_id.to_string()]));
+        }
+
+        let result = self.eval_node_output_inner(node_id, port_id);
+        self.eval_stack.remove(node_id);
+        result
+    }
+
+    fn eval_node_output_inner(&mut self, node_id: &str, port_id: &str) -> Result<CodeExpr> {
+        let Some(node) = self.graph.get_node(node_id) else {
+            return Err(FlowError::NodeNotFound(node_id.to_string()));
+        };
+
+        match &node.kind {
+            NodeKind::For { var } if port_id == "out_item" => Ok(CodeExpr::ident(var)),
+            NodeKind::GlobalVar { name, is_write } if !*is_write => {
+                Ok(CodeExpr::call("Global", vec![CallArg::pos(CodeExpr::string(name))]))
+            }
+            NodeKind::LocalVar { name, is_write } if !*is_write => {
+                Ok(CodeExpr::call("Local", vec![CallArg::pos(CodeExpr::string(name))]))
+            }
+            NodeKind::StateQuery { query } => Ok(lower_state_query(query)),
+            NodeKind::LiteralOrExpr { .. } => match node.params.get("value") {
+                Some(val) => self.eval_param_value(val),
+                None => Ok(CodeExpr::Null),
+            },
+            NodeKind::ApiCall { api_id } => {
+                let entry = self.catalog.get(api_id).ok_or_else(|| {
+                    FlowError::Validation(format!("unknown ApiCatalog id `{api_id}`"))
+                })?;
+                if entry.entry_kind == ApiEntryKind::GlobalState {
+                    return Ok(CodeExpr::ident(&entry.code_name));
+                }
+                if !entry.is_flow {
+                    return self.lower_api_call_expr(node, entry);
+                }
+                Err(FlowError::Validation(format!(
+                    "flow ApiCall `{}` ({}) referenced before execution",
+                    node.id, entry.code_name
+                )))
+            }
+            NodeKind::MethodCall {
+                object_type,
+                method,
+            } => {
+                let pure_only = object_type.as_deref().is_some_and(|obj| {
+                    let matches: Vec<&ApiEntry> = self
+                        .catalog
+                        .methods_for_object(obj)
+                        .into_iter()
+                        .filter(|e| e.code_name == *method)
+                        .collect();
+                    !matches.is_empty() && matches.iter().all(|e| !e.is_flow)
+                });
+                if pure_only {
+                    return self.lower_method_call_expr(node, object_type.as_deref(), method);
+                }
+                Err(FlowError::Validation(format!(
+                    "flow MethodCall `{}` ({method}) referenced before execution",
+                    node.id
+                )))
+            }
+            _ => Err(FlowError::Validation(format!(
+                "output `{node_id}.{port_id}` is not available as an inline expression"
+            ))),
+        }
+    }
+
+    fn lower_api_call_expr(&mut self, node: &Node, entry: &ApiEntry) -> Result<CodeExpr> {
+        if entry.entry_kind == ApiEntryKind::GlobalState {
+            return Ok(CodeExpr::ident(&entry.code_name));
+        }
+        let args = self.collect_entry_args(node, entry)?;
+        Ok(build_api_call_expr(&entry.code_name, args))
+    }
+
+    fn lower_method_call_expr(
+        &mut self,
+        node: &Node,
+        object_type: Option<&str>,
+        method: &str,
+    ) -> Result<CodeExpr> {
+        let target_expr = if let Some((from_node, from_port)) =
+            self.incoming_data_source(&node.id, "target")
+        {
+            self.eval_output_expr(&from_node, &from_port)?
+        } else if let Some(val) = node.params.get("target") {
+            match val {
+                ParamValue::Expr(raw) => raw_or_ident(raw),
+                other => self.eval_param_value(other)?,
+            }
+        } else {
+            CodeExpr::ident(self.default_thread_expr)
+        };
+
+        if let Some(obj) = object_type {
+            let matches: Vec<&ApiEntry> = self
+                .catalog
+                .methods_for_object(obj)
+                .into_iter()
+                .filter(|e| e.code_name == method)
+                .collect();
+            if let Some(best) = self.select_best_method_overload(node, &matches) {
+                let args = self.collect_entry_args(node, best)?;
+                return Ok(target_expr.method_call(method, args));
+            }
+        }
+
+        // 未在 catalog 中匹配到（如 Thread 自定义子标签调用）时按 args + params 发射
+        let mut args = Vec::new();
+        self.append_variadic_and_map_args(node, "args", "params", &mut args)?;
+        Ok(target_expr.method_call(method, args))
+    }
+
+    fn primary_method_output_port(&self, object_type: Option<&str>, method: &str) -> String {
+        if let Some(obj) = object_type {
+            for entry in self.catalog.methods_for_object(obj) {
+                if entry.code_name == method
+                    && let Some(out) = entry.outputs.first()
+                {
+                    return out.id.clone();
+                }
+            }
+        }
+        "out_result".to_string()
+    }
+
+    fn select_best_method_overload<'b>(
+        &self,
+        node: &Node,
+        matches: &[&'b ApiEntry],
+    ) -> Option<&'b ApiEntry> {
+        if matches.is_empty() {
+            return None;
+        }
+        if matches.len() == 1 {
+            return Some(matches[0]);
+        }
+
+        let provided_keys: HashSet<&str> = node
+            .params
+            .keys()
+            .map(String::as_str)
+            .chain(
+                self.graph
+                    .edges
+                    .iter()
+                    .filter(|e| e.kind == EdgeKind::Data && e.to.node == node.id)
+                    .map(|e| e.to.port.as_str()),
+            )
+            .filter(|k| *k != "target")
+            .collect();
+
+        matches
+            .iter()
+            .copied()
+            .max_by_key(|entry| {
+                let entry_param_names: HashSet<&str> =
+                    entry.params.iter().map(|p| p.name.as_str()).collect();
+                let matched_count = provided_keys
+                    .iter()
+                    .filter(|k| entry_param_names.contains(**k))
+                    .count();
+                let all_provided_fit = provided_keys
+                    .iter()
+                    .all(|k| entry_param_names.contains(*k));
+                let missing_required = entry
+                    .params
+                    .iter()
+                    .filter(|p| p.required && !provided_keys.contains(p.name.as_str()))
+                    .count();
+                let zero_arg_bonus = usize::from(provided_keys.is_empty() && entry.params.is_empty());
+                (
+                    all_provided_fit,
+                    zero_arg_bonus,
+                    usize::MAX - missing_required,
+                    matched_count,
+                    usize::MAX - entry.params.len(),
+                )
+            })
+    }
+
+    fn collect_entry_args(&mut self, node: &Node, entry: &ApiEntry) -> Result<Vec<CallArg>> {
+        let mut args = Vec::new();
+        // 严格按 ApiEntry.params 声明顺序逐项发射，禁止对 Positional / Named 分组重排
+        for spec in &entry.params {
+            let edge_src = self.incoming_data_source(&node.id, &spec.name);
+            let param_val = node.params.get(&spec.name);
+
+            if edge_src.is_none()
+                && spec.omit_if_default
+                && let Some(ParamValue::Literal(lit)) = param_val
+                && spec.default.as_ref() == Some(lit)
+            {
+                continue;
+            }
+
+            match &spec.arg_style {
+                ArgStyle::Positional => {
+                    if let Some((from_node, from_port)) = edge_src {
+                        let expr = self.eval_output_expr(&from_node, &from_port)?;
+                        args.push(CallArg::pos(expr));
+                    } else if let Some(val) = param_val {
+                        args.push(CallArg::pos(self.eval_param_value(val)?));
+                    } else if spec.required {
+                        let fallback = spec
+                            .default
+                            .as_ref()
+                            .map_or(CodeExpr::Null, lower_api_default);
+                        args.push(CallArg::pos(fallback));
+                    }
+                }
+                ArgStyle::Named(code_key) => {
+                    if let Some((from_node, from_port)) = edge_src {
+                        let expr = self.eval_output_expr(&from_node, &from_port)?;
+                        args.push(CallArg::named(code_key, expr));
+                    } else if let Some(val) = param_val {
+                        args.push(CallArg::named(code_key, self.eval_param_value(val)?));
+                    } else if spec.required {
+                        let fallback = spec
+                            .default
+                            .as_ref()
+                            .map_or(CodeExpr::Null, lower_api_default);
+                        args.push(CallArg::named(code_key, fallback));
+                    }
+                }
+                ArgStyle::VariadicPositional => {
+                    if let Some((from_node, from_port)) = edge_src {
+                        let expr = self.eval_output_expr(&from_node, &from_port)?;
+                        args.push(CallArg::pos(expr));
+                    } else if let Some(val) = param_val {
+                        self.push_variadic_param_value(val, &mut args)?;
+                    }
+                }
+                ArgStyle::ExpandedNamedMap => {
+                    if let Some((from_node, from_port)) = edge_src {
+                        let expr = self.eval_output_expr(&from_node, &from_port)?;
+                        args.push(CallArg::pos(expr));
+                    } else if let Some(val) = param_val {
+                        self.push_expanded_map_value(val, &mut args)?;
+                    }
+                }
+            }
+        }
+        Ok(args)
+    }
+}
+
+fn collect_param_refs(val: &ParamValue, out: &mut HashSet<(String, String)>) {
+    match val {
+        ParamValue::Ref { node, port } => {
+            out.insert((node.clone(), port.clone()));
+        }
+        ParamValue::List(items) => {
+            for item in items {
+                collect_param_refs(item, out);
+            }
+        }
+        ParamValue::Map(entries) => {
+            for (_, v) in entries {
+                collect_param_refs(v, out);
+            }
+        }
+        ParamValue::Null | ParamValue::Expr(_) | ParamValue::Literal(_) => {}
+    }
+}
+
+fn lower_standalone_param_value(val: &ParamValue) -> CodeExpr {
+    match val {
+        ParamValue::Null | ParamValue::Ref { .. } => CodeExpr::Null,
+        ParamValue::Expr(raw) => raw_or_ident(raw),
+        ParamValue::Literal(lit) => lower_api_default(lit),
+        ParamValue::List(items) => CodeExpr::CreateList(
+            items
+                .iter()
+                .map(|i| CallArg::pos(lower_standalone_param_value(i)))
+                .collect(),
+        ),
+        ParamValue::Map(entries) => CodeExpr::CreateList(
+            entries
+                .iter()
+                .map(|(k, v)| CallArg::named(k, lower_standalone_param_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn lower_api_default(lit: &ApiDefaultValue) -> CodeExpr {
+    match lit {
+        ApiDefaultValue::Null => CodeExpr::Null,
+        ApiDefaultValue::Bool(b) => CodeExpr::Bool(*b),
+        ApiDefaultValue::Number(n) => CodeExpr::Number(*n),
+        ApiDefaultValue::String(s) => CodeExpr::String(s.clone()),
+        ApiDefaultValue::Vec3([x, y, z]) => CodeExpr::Vector {
+            x: Box::new(CodeExpr::Number(*x)),
+            y: Box::new(CodeExpr::Number(*y)),
+            z: Some(Box::new(CodeExpr::Number(*z))),
+        },
+        ApiDefaultValue::Quat([rx, ry, rz, rw]) => CodeExpr::Quaternion {
+            rx: Box::new(CodeExpr::Number(*rx)),
+            ry: Box::new(CodeExpr::Number(*ry)),
+            rz: Box::new(CodeExpr::Number(*rz)),
+            rw: Box::new(CodeExpr::Number(*rw)),
+        },
+        ApiDefaultValue::Color([r, g, b, a]) => CodeExpr::Color {
+            r: Box::new(CodeExpr::Number(*r)),
+            g: Box::new(CodeExpr::Number(*g)),
+            b: Box::new(CodeExpr::Number(*b)),
+            a: Some(Box::new(CodeExpr::Number(*a))),
+        },
+    }
+}
+
+fn build_api_call_expr(code_name: &str, args: Vec<CallArg>) -> CodeExpr {
+    let all_positional = args.iter().all(|a| matches!(a, CallArg::Positional(_)));
+    if code_name == "CreateList" {
+        return CodeExpr::CreateList(args);
+    }
+    if all_positional {
+        let mut pos_exprs: Vec<CodeExpr> = args
+            .iter()
+            .filter_map(|a| match a {
+                CallArg::Positional(e) => Some(e.clone()),
+                CallArg::Named(..) => None,
+            })
+            .collect();
+        match (code_name, pos_exprs.len()) {
+            ("Vector", 2) => {
+                let y = pos_exprs.remove(1);
+                let x = pos_exprs.remove(0);
+                return CodeExpr::Vector {
+                    x: Box::new(x),
+                    y: Box::new(y),
+                    z: None,
+                };
+            }
+            ("Vector", 3) => {
+                let z = pos_exprs.remove(2);
+                let y = pos_exprs.remove(1);
+                let x = pos_exprs.remove(0);
+                return CodeExpr::Vector {
+                    x: Box::new(x),
+                    y: Box::new(y),
+                    z: Some(Box::new(z)),
+                };
+            }
+            ("Quaternion", 4) => {
+                let rw = pos_exprs.remove(3);
+                let rz = pos_exprs.remove(2);
+                let ry = pos_exprs.remove(1);
+                let rx = pos_exprs.remove(0);
+                return CodeExpr::Quaternion {
+                    rx: Box::new(rx),
+                    ry: Box::new(ry),
+                    rz: Box::new(rz),
+                    rw: Box::new(rw),
+                };
+            }
+            ("Color", 3) => {
+                let b = pos_exprs.remove(2);
+                let g = pos_exprs.remove(1);
+                let r = pos_exprs.remove(0);
+                return CodeExpr::Color {
+                    r: Box::new(r),
+                    g: Box::new(g),
+                    b: Box::new(b),
+                    a: None,
+                };
+            }
+            ("Color", 4) => {
+                let a = pos_exprs.remove(3);
+                let b = pos_exprs.remove(2);
+                let g = pos_exprs.remove(1);
+                let r = pos_exprs.remove(0);
+                return CodeExpr::Color {
+                    r: Box::new(r),
+                    g: Box::new(g),
+                    b: Box::new(b),
+                    a: Some(Box::new(a)),
+                };
+            }
+            ("Range", 1) => {
+                let stop = pos_exprs.remove(0);
+                return CodeExpr::Range {
+                    start: None,
+                    stop: Box::new(stop),
+                    step: None,
+                };
+            }
+            ("Range", 2) => {
+                let stop = pos_exprs.remove(1);
+                let start = pos_exprs.remove(0);
+                return CodeExpr::Range {
+                    start: Some(Box::new(start)),
+                    stop: Box::new(stop),
+                    step: None,
+                };
+            }
+            ("Range", 3) => {
+                let step = pos_exprs.remove(2);
+                let stop = pos_exprs.remove(1);
+                let start = pos_exprs.remove(0);
+                return CodeExpr::Range {
+                    start: Some(Box::new(start)),
+                    stop: Box::new(stop),
+                    step: Some(Box::new(step)),
+                };
+            }
+            _ => {}
+        }
+    }
+    CodeExpr::call(code_name, args)
+}
+
+fn lower_state_query(query: &StateQueryKind) -> CodeExpr {
+    use super::ast::BinaryOp;
+
+    match query {
+        StateQueryKind::StatePath { path } => {
+            let trimmed = path.trim();
+            if trimmed.is_empty() {
+                return CodeExpr::ident("_state");
+            }
+            let segments: Vec<&str> = trimmed.split('.').collect();
+            if segments.iter().all(|s| is_valid_code_ident(s)) {
+                let mut expr = CodeExpr::ident("_state");
+                for seg in segments {
+                    expr = expr.member(seg);
+                }
+                expr
+            } else {
+                CodeExpr::RawExpr(format!("_state.{trimmed}"))
+            }
+        }
+        StateQueryKind::CheckCosplay { cosplay_id, mode } => {
+            let lookup = CodeExpr::ident("_state")
+                .member("Cosplay")
+                .index(CodeExpr::string(cosplay_id));
+            match mode {
+                CosplayCheckMode::Wearing => {
+                    CodeExpr::binary(lookup, BinaryOp::Eq, CodeExpr::Bool(true))
+                }
+                CosplayCheckMode::Owned => CodeExpr::binary(lookup, BinaryOp::Ne, CodeExpr::Null),
+            }
+        }
+        StateQueryKind::CheckAdultToy { toy, equipped_only } => {
+            let lookup = if is_valid_code_ident(toy) {
+                CodeExpr::ident("_state").member("AdultToys").member(toy)
+            } else {
+                CodeExpr::ident("_state")
+                    .member("AdultToys")
+                    .index(CodeExpr::string(toy))
+            };
+            if *equipped_only {
+                CodeExpr::binary(lookup, BinaryOp::Eq, CodeExpr::Bool(true))
+            } else {
+                CodeExpr::binary(lookup, BinaryOp::Ne, CodeExpr::Null)
+            }
+        }
+        StateQueryKind::CheckHandcuffs { check_type } => {
+            let handcuffs = CodeExpr::ident("_state").member("Handcuffs");
+            match check_type {
+                None => handcuffs.member("State"),
+                Some(t) => CodeExpr::binary(handcuffs.member("Type"), BinaryOp::Eq, CodeExpr::string(t)),
+            }
+        }
+    }
+}
+
+fn map_assign_op(op: GraphAssignOp) -> AstAssignOp {
+    match op {
+        GraphAssignOp::Assign => AstAssignOp::Assign,
+        GraphAssignOp::AddAssign => AstAssignOp::AddAssign,
+        GraphAssignOp::SubAssign => AstAssignOp::SubAssign,
+        GraphAssignOp::MulAssign => AstAssignOp::MulAssign,
+        GraphAssignOp::DivAssign => AstAssignOp::DivAssign,
+    }
+}
+
+fn raw_or_ident(raw: &str) -> CodeExpr {
+    let trimmed = raw.trim();
+    if is_valid_code_ident(trimmed) {
+        CodeExpr::ident(trimmed)
+    } else {
+        CodeExpr::RawExpr(trimmed.to_string())
+    }
+}
+
+fn sanitize_var_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() || out.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        out.insert(0, '_');
+    }
+    if !is_valid_code_ident(&out) {
+        out.insert_str(0, "v_");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::v3::{
+        Edge, FunctionBlock, PhaseBlock, PortType, SharedVarDecl, SpawnListenerKind, Vec2,
+    };
+
+    #[test]
+    fn test_lower_init_functions_and_standalone_listeners() {
+        let catalog = ApiCatalog::global();
+        let mut init = BlockGraph::new();
+        let mut n_global = Node::new(
+            "g1",
+            NodeKind::GlobalVar {
+                name: "score".to_string(),
+                is_write: true,
+            },
+        );
+        n_global
+            .params
+            .insert("value".to_string(), ParamValue::number(0.0));
+        let _ = init.add_node(n_global);
+
+        let mut fn_body = BlockGraph::new();
+        let mut n_ret = Node::new("r1", NodeKind::Return { has_value: true });
+        n_ret
+            .params
+            .insert("value".to_string(), ParamValue::expr("_args[0] + _args[1]"));
+        let _ = fn_body.add_node(n_ret);
+
+        let mut lst_body = BlockGraph::new();
+        let mut n_log = Node::new(
+            "l1",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_log
+            .params
+            .insert("output".to_string(), ParamValue::expr("_eventdata"));
+        let _ = lst_body.add_node(n_log);
+
+        let module = MissionModule {
+            id: "mod_common".to_string(),
+            name: "common".to_string(),
+            init,
+            flows: vec![],
+            functions: vec![FunctionBlock {
+                id: "fn_add".to_string(),
+                name: "add_two".to_string(),
+                params: vec![],
+                body: fn_body,
+            }],
+            listeners: vec![ListenerBlock {
+                id: "lst_evt".to_string(),
+                name: "on_ping".to_string(),
+                kind: SpawnListenerKind::EventListener,
+                event_name: Some("ping".to_string()),
+                auto_spawn: true,
+                var_name: Some("ping_listener".to_string()),
+                params: vec![],
+                body: lst_body,
+            }],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+Global(\"score\", 0)
+ping_listener = CreateEventListener(\"on_ping\", \"ping\")
+
+add_two:
+\treturn _args[0] + _args[1]
+
+on_ping:
+\tLog(_eventdata)
+";
+        assert_eq!(code, expected);
+        assert!(!code.contains("CreateThread(\"add_two\")"));
+        assert!(!code.contains("thread = _this"));
+        assert!(!code.contains("_result = null"));
+    }
+
+    #[test]
+    fn test_lower_mission_flow_shared_vars_nested_phases_and_auto_goto() {
+        let catalog = ApiCatalog::global();
+
+        let mut cp1_body = BlockGraph::new();
+        let mut n_spawn = Node::new(
+            "sp1",
+            NodeKind::SpawnListener {
+                listener_kind: SpawnListenerKind::LocalListener,
+                target_label: Some("wait_tick".to_string()),
+                event_name: None,
+            },
+        );
+        n_spawn.result_var = Some("tick_lst".to_string());
+        n_spawn.params.insert(
+            "params".to_string(),
+            ParamValue::Map(vec![("waittime".to_string(), ParamValue::number(5.0))]),
+        );
+        let _ = cp1_body.add_node(n_spawn);
+
+        let mut tick_body = BlockGraph::new();
+        let mut n_goto = Node::new(
+            "gt2",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: "cp2".to_string(),
+            },
+        );
+        n_goto.params.insert(
+            "params".to_string(),
+            ParamValue::Map(vec![("from".to_string(), ParamValue::string("cp1"))]),
+        );
+        let _ = tick_body.add_node(n_goto);
+
+        let module = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "flow_m".to_string(),
+                name: "mission_main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![SharedVarDecl {
+                    name: "counter".to_string(),
+                    init: ParamValue::number(0.0),
+                }],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![
+                    PhaseBlock {
+                        id: "p1".to_string(),
+                        name: "cp1".to_string(),
+                        params: vec![],
+                        body: cp1_body,
+                        local_listeners: vec![ListenerBlock {
+                            id: "l_wait".to_string(),
+                            name: "wait_tick".to_string(),
+                            kind: SpawnListenerKind::LocalListener,
+                            event_name: None,
+                            auto_spawn: false,
+                            var_name: None,
+                            params: vec![],
+                            body: tick_body,
+                        }],
+                    },
+                    PhaseBlock {
+                        id: "p2".to_string(),
+                        name: "cp2".to_string(),
+                        params: vec![],
+                        body: BlockGraph::new(),
+                        local_listeners: vec![],
+                    },
+                ],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+main_thread = CreateThread(\"mission_main\")
+
+mission_main:
+\tthread = _this
+\tcounter = 0
+\tthread.Goto(\"cp1\")
+\tcp1:
+\t\ttick_lst = CreateListenerLocal(\"wait_tick\", waittime=5)
+\t\twait_tick:
+\t\t\tthread.Goto(\"cp2\", from=\"cp1\")
+\tcp2:
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_lower_control_flow_if_out_next_while_for_break_return_goto() {
+        let catalog = ApiCatalog::global();
+        let mut g = BlockGraph::new();
+
+        let mut n_if = Node::new("n_if", NodeKind::If { elseif_count: 1 });
+        n_if.params
+            .insert("cond".to_string(), ParamValue::expr("x == 0"));
+        n_if.params
+            .insert("elseif_cond_0".to_string(), ParamValue::expr("x < 0"));
+
+        let mut n_log_t = Node::new(
+            "n_lt",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_log_t
+            .params
+            .insert("output".to_string(), ParamValue::string("zero"));
+
+        let mut n_ret_ei = Node::new("n_ei", NodeKind::Return { has_value: true });
+        n_ret_ei
+            .params
+            .insert("value".to_string(), ParamValue::number(-1.0));
+
+        let mut n_set_f = Node::new(
+            "n_sf",
+            NodeKind::SetVar {
+                target: "list.arg1".to_string(),
+                op: GraphAssignOp::AddAssign,
+            },
+        );
+        n_set_f
+            .params
+            .insert("value".to_string(), ParamValue::number(2.0));
+
+        let mut n_range = Node::new(
+            "n_rng",
+            NodeKind::ApiCall {
+                api_id: "range_start_stop".to_string(),
+            },
+        );
+        n_range
+            .params
+            .insert("start".to_string(), ParamValue::number(0.0));
+        n_range
+            .params
+            .insert("stop".to_string(), ParamValue::number(5.0));
+
+        let n_for = Node::new(
+            "n_for",
+            NodeKind::For {
+                var: "idx".to_string(),
+            },
+        );
+
+        let n_log_idx = Node::new(
+            "n_li",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        let n_brk = Node::new("n_brk", NodeKind::Break);
+
+        let mut n_while = Node::new("n_wh", NodeKind::While);
+        n_while
+            .params
+            .insert("cond".to_string(), ParamValue::bool(false));
+
+        let mut n_goto = Node::new(
+            "n_gt",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: "done".to_string(),
+            },
+        );
+        n_goto.position = Vec2::new(100.0, 0.0);
+
+        let mut n_after_goto = Node::new(
+            "n_ag",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_after_goto
+            .params
+            .insert("output".to_string(), ParamValue::string("still runs"));
+
+        for n in [
+            n_if,
+            n_log_t,
+            n_ret_ei,
+            n_set_f,
+            n_range,
+            n_for,
+            n_log_idx,
+            n_brk,
+            n_while,
+            n_goto,
+            n_after_goto,
+        ] {
+            let _ = g.add_node(n);
+        }
+
+        let _ = g.add_edge(Edge::flow("e1", "n_if", "out_true", "n_lt", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e2", "n_if", "elseif_0", "n_ei", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e3", "n_if", "out_false", "n_sf", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e4", "n_if", "out_next", "n_for", "in_flow"));
+        let _ = g.add_edge(Edge::data("ed1", "n_rng", "out_list", "n_for", "iter"));
+        let _ = g.add_edge(Edge::flow("e5", "n_for", "out_body", "n_li", "in_flow"));
+        let _ = g.add_edge(Edge::data("ed2", "n_for", "out_item", "n_li", "output"));
+        let _ = g.add_edge(Edge::flow("e6", "n_li", "out_flow", "n_brk", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e7", "n_for", "out_next", "n_wh", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e8", "n_wh", "out_next", "n_gt", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e9", "n_gt", "out_flow", "n_ag", "in_flow"));
+
+        let module = MissionModule {
+            id: "mod_cf".to_string(),
+            name: "cf".to_string(),
+            init: g,
+            flows: vec![],
+            functions: vec![FunctionBlock {
+                id: "f_done".to_string(),
+                name: "done".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+if x == 0
+\tLog(\"zero\")
+elseif x < 0
+\treturn (-1)
+else
+\tlist.arg1 += 2
+for idx in Range(0, 5)
+\tLog(idx)
+\tbreak
+while false
+_this.Goto(\"done\")
+Log(\"still runs\")
+
+done:
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_lower_declarative_api_calls_and_omit_default() {
+        let catalog = ApiCatalog::global();
+        let mut g = BlockGraph::new();
+
+        // 1. OwnCosplay: Named("owns") 在前 + VariadicPositional 在后
+        let mut n_own = Node::new(
+            "n1",
+            NodeKind::ApiCall {
+                api_id: "own_cosplay".to_string(),
+            },
+        );
+        n_own.params.insert("owns".to_string(), ParamValue::bool(true));
+        n_own
+            .params
+            .insert("cosplay_key".to_string(), ParamValue::string("Maid"));
+        n_own.params.insert(
+            "more_cosplays".to_string(),
+            ParamValue::List(vec![ParamValue::string("Nurse")]),
+        );
+
+        // 2. CreateArea (compass=true 默认省略)
+        let mut n_area = Node::new(
+            "n2",
+            NodeKind::ApiCall {
+                api_id: "create_area_sphere".to_string(),
+            },
+        );
+        n_area.result_var = Some("area".to_string());
+        n_area
+            .params
+            .insert("type".to_string(), ParamValue::string("sphere"));
+        n_area
+            .params
+            .insert("stage".to_string(), ParamValue::string("Residence"));
+        n_area.params.insert("x".to_string(), ParamValue::number(-26.6));
+        n_area.params.insert("y".to_string(), ParamValue::number(-0.1));
+        n_area.params.insert("z".to_string(), ParamValue::number(-120.0));
+        n_area.params.insert("r".to_string(), ParamValue::number(1.6));
+        n_area
+            .params
+            .insert("compass".to_string(), ParamValue::bool(true));
+
+        // 3. CreateGallery 跳过前置可选位置参数，只传 area（不得补 null）
+        let mut n_gal = Node::new(
+            "n3",
+            NodeKind::ApiCall {
+                api_id: "create_gallery".to_string(),
+            },
+        );
+        n_gal.result_var = Some("gal".to_string());
+
+        // 4. GlobalState (_timediff) 与纯数学 (Sin) 内联
+        let n_dt = Node::new(
+            "n_dt",
+            NodeKind::ApiCall {
+                api_id: "global_timediff".to_string(),
+            },
+        );
+        let mut n_sin = Node::new(
+            "n_sin",
+            NodeKind::ApiCall {
+                api_id: "sin".to_string(),
+            },
+        );
+        n_sin
+            .params
+            .insert("angle".to_string(), ParamValue::ref_port("n_dt", "out_value"));
+        let n_log = Node::new(
+            "n4",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+
+        for n in [n_own, n_area, n_gal, n_dt, n_sin, n_log] {
+            let _ = g.add_node(n);
+        }
+        let _ = g.add_edge(Edge::flow("f1", "n1", "out_flow", "n2", "in_flow"));
+        let _ = g.add_edge(Edge::flow("f2", "n2", "out_flow", "n3", "in_flow"));
+        let _ = g.add_edge(Edge::data("d1", "n2", "out_area", "n3", "area"));
+        let _ = g.add_edge(Edge::flow("f3", "n3", "out_flow", "n4", "in_flow"));
+        let _ = g.add_edge(Edge::data("d2", "n_sin", "out_value", "n4", "output"));
+
+        let module = MissionModule {
+            id: "mod_api".to_string(),
+            name: "api".to_string(),
+            init: g,
+            flows: vec![],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+OwnCosplay(owns=true, \"Maid\", \"Nurse\")
+area = CreateArea(type=\"sphere\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120), r=1.6)
+gal = CreateGallery(area)
+Log(Sin(_timediff))
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_lower_method_call_overload_disambiguation_and_thread_sublabel() {
+        let catalog = ApiCatalog::global();
+        let mut g = BlockGraph::new();
+
+        // 1. MessengerChat.Add 位置+命名混排
+        let mut n_chat = Node::new(
+            "n1",
+            NodeKind::MethodCall {
+                object_type: Some("MessengerChat".to_string()),
+                method: "Add".to_string(),
+            },
+        );
+        n_chat
+            .params
+            .insert("target".to_string(), ParamValue::expr("chat"));
+        n_chat
+            .params
+            .insert("text".to_string(), ParamValue::string("hi"));
+        n_chat
+            .params
+            .insert("orientation".to_string(), ParamValue::string("Left"));
+        n_chat
+            .params
+            .insert("user".to_string(), ParamValue::string("Dev"));
+        n_chat
+            .params
+            .insert("silent".to_string(), ParamValue::bool(true));
+
+        // 2. Area.Inside 无参 vs 坐标重载消歧
+        let mut n_inside_0 = Node::new(
+            "n_in0",
+            NodeKind::MethodCall {
+                object_type: Some("Area".to_string()),
+                method: "Inside".to_string(),
+            },
+        );
+        n_inside_0
+            .params
+            .insert("target".to_string(), ParamValue::expr("area"));
+
+        let n_if = Node::new("n_if", NodeKind::If { elseif_count: 0 });
+
+        // 3. Thread 自定义子标签调用
+        let mut n_sub = Node::new(
+            "n_sub",
+            NodeKind::MethodCall {
+                object_type: Some("Thread".to_string()),
+                method: "CustomMethod".to_string(),
+            },
+        );
+        n_sub
+            .params
+            .insert("target".to_string(), ParamValue::expr("helper_thread"));
+        n_sub
+            .params
+            .insert("args".to_string(), ParamValue::List(vec![ParamValue::number(10.0)]));
+        n_sub.params.insert(
+            "params".to_string(),
+            ParamValue::Map(vec![("flag".to_string(), ParamValue::bool(true))]),
+        );
+
+        for n in [n_chat, n_inside_0, n_if, n_sub] {
+            let _ = g.add_node(n);
+        }
+        let _ = g.add_edge(Edge::flow("f1", "n1", "out_flow", "n_if", "in_flow"));
+        let _ = g.add_edge(Edge::data("d1", "n_in0", "out_inside", "n_if", "cond"));
+        let _ = g.add_edge(Edge::flow("f2", "n_if", "out_true", "n_sub", "in_flow"));
+
+        let module = MissionModule {
+            id: "mod_m".to_string(),
+            name: "m".to_string(),
+            init: g,
+            flows: vec![],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+chat.Add(\"hi\", \"Left\", user=\"Dev\", silent=true)
+if area.Inside()
+\thelper_thread.CustomMethod(10, flag=true)
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_lower_state_queries_and_raw_escape_hatches() {
+        let catalog = ApiCatalog::global();
+        let mut g = BlockGraph::new();
+
+        let n_cos = Node::new(
+            "q_cos",
+            NodeKind::StateQuery {
+                query: StateQueryKind::CheckCosplay {
+                    cosplay_id: "Maid".to_string(),
+                    mode: CosplayCheckMode::Wearing,
+                },
+            },
+        );
+        let n_toy = Node::new(
+            "q_toy",
+            NodeKind::StateQuery {
+                query: StateQueryKind::CheckAdultToy {
+                    toy: "PistonFuta".to_string(),
+                    equipped_only: true,
+                },
+            },
+        );
+        let n_hc = Node::new(
+            "q_hc",
+            NodeKind::StateQuery {
+                query: StateQueryKind::CheckHandcuffs {
+                    check_type: Some("KeyHandcuff".to_string()),
+                },
+            },
+        );
+        let mut n_lit = Node::new(
+            "q_lit",
+            NodeKind::LiteralOrExpr {
+                value_type: PortType::Boolean,
+            },
+        );
+        n_lit
+            .params
+            .insert("value".to_string(), ParamValue::expr("_state.DayTime && !false"));
+
+        let n_if = Node::new("n_if", NodeKind::If { elseif_count: 2 });
+        let n_raw = Node::new(
+            "n_raw",
+            NodeKind::RawCode {
+                lines: vec!["# raw block\nLog(\"ok\")".to_string()],
+            },
+        );
+        let n_log_toy = Node::new(
+            "n_l1",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        let n_log_hc = Node::new(
+            "n_l2",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+
+        for n in [n_cos, n_toy, n_hc, n_lit, n_if, n_raw, n_log_toy, n_log_hc] {
+            let _ = g.add_node(n);
+        }
+        let _ = g.add_edge(Edge::data("d1", "q_cos", "out_value", "n_if", "cond"));
+        let _ = g.add_edge(Edge::data("d2", "q_lit", "out_value", "n_if", "elseif_cond_0"));
+        let _ = g.add_edge(Edge::data("d3", "q_toy", "out_value", "n_if", "elseif_cond_1"));
+        let _ = g.add_edge(Edge::flow("f1", "n_if", "out_true", "n_raw", "in_flow"));
+        let _ = g.add_edge(Edge::flow("f2", "n_if", "elseif_0", "n_l1", "in_flow"));
+        let _ = g.add_edge(Edge::data("d4", "q_hc", "out_value", "n_l1", "output"));
+        let _ = g.add_edge(Edge::flow("f3", "n_if", "out_false", "n_l2", "in_flow"));
+        let _ = g.add_edge(Edge::data("d5", "q_toy", "out_value", "n_l2", "output"));
+
+        let module = MissionModule {
+            id: "mod_q".to_string(),
+            name: "q".to_string(),
+            init: g,
+            flows: vec![],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+if _state.Cosplay[\"Maid\"] == true
+\t# raw block
+\tLog(\"ok\")
+elseif _state.DayTime && !false
+\tLog(_state.Handcuffs.Type == \"KeyHandcuff\")
+elseif _state.AdultToys.PistonFuta == true
+else
+\tLog(_state.AdultToys.PistonFuta == true)
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_compile_module_validation_and_cross_file_symbols() {
+        let catalog = ApiCatalog::global();
+        let mut init = BlockGraph::new();
+        let _ = init.add_node(Node::new(
+            "gt",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: "remote_entry".to_string(),
+            },
+        ));
+        let mod_a = MissionModule {
+            id: "mod_a".to_string(),
+            name: "a".to_string(),
+            init,
+            flows: vec![],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        // 缺少符号表时应因未解析标签而报错
+        assert!(compile_module(&mod_a, catalog).is_err());
+
+        // 传入含 remote_entry 的跨文件符号表后编译通过
+        let mod_b = MissionModule {
+            id: "mod_b".to_string(),
+            name: "b".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![],
+            functions: vec![FunctionBlock {
+                id: "fn_r".to_string(),
+                name: "remote_entry".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            listeners: vec![],
+        };
+        let (symbols, issues) = ProjectSymbolTable::from_modules(&[&mod_a, &mod_b]);
+        assert!(issues.is_empty());
+
+        let Ok(code) = compile_module_with_symbols(&mod_a, catalog, &symbols) else {
+            panic!("compile_module_with_symbols failed");
+        };
+        assert_eq!(code, "_this.Goto(\"remote_entry\")\n");
+    }
+
+    #[test]
+    fn test_compile_full_testmission_like_flow_snapshot() {
+        let catalog = ApiCatalog::global();
+
+        // reset local listener: if _stagechanged & _state.Position.stage == "Apart" { thread.Goto("cp1") }
+        let mut reset_body = BlockGraph::new();
+        let n_sc = Node::new(
+            "n_sc",
+            NodeKind::ApiCall {
+                api_id: "global_stagechanged".to_string(),
+            },
+        );
+        let n_st = Node::new(
+            "n_st",
+            NodeKind::StateQuery {
+                query: StateQueryKind::StatePath {
+                    path: "Position.stage".to_string(),
+                },
+            },
+        );
+        let mut n_if = Node::new("n_if", NodeKind::If { elseif_count: 0 });
+        n_if.params.insert(
+            "cond".to_string(),
+            ParamValue::expr("_stagechanged & _state.Position.stage == \"Apart\""),
+        );
+        let n_reset_goto = Node::new(
+            "n_rg",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: "cp1".to_string(),
+            },
+        );
+        for n in [n_sc, n_st, n_if, n_reset_goto] {
+            let _ = reset_body.add_node(n);
+        }
+        let _ = reset_body.add_edge(Edge::flow("ef_r", "n_if", "out_true", "n_rg", "in_flow"));
+
+        // cp1: CreateArea -> CreateZone -> missionpanel.SetVisible(true) -> CreateCondition -> CreateListenerLocal
+        let mut cp1_body = BlockGraph::new();
+        let mut n_area = Node::new(
+            "n_area",
+            NodeKind::ApiCall {
+                api_id: "create_area_sphere".to_string(),
+            },
+        );
+        n_area.result_var = Some("area".to_string());
+        n_area
+            .params
+            .insert("type".to_string(), ParamValue::string("sphere"));
+        n_area
+            .params
+            .insert("stage".to_string(), ParamValue::string("Residence"));
+        n_area.params.insert("x".to_string(), ParamValue::number(-26.6));
+        n_area.params.insert("y".to_string(), ParamValue::number(-0.1));
+        n_area
+            .params
+            .insert("z".to_string(), ParamValue::number(-120.0));
+        n_area.params.insert("r".to_string(), ParamValue::number(1.6));
+        n_area
+            .params
+            .insert("compass".to_string(), ParamValue::bool(false));
+
+        let mut n_zone = Node::new(
+            "n_zone",
+            NodeKind::ApiCall {
+                api_id: "create_zone".to_string(),
+            },
+        );
+        n_zone.result_var = Some("zone".to_string());
+
+        let mut n_panel_vis = Node::new(
+            "n_pv",
+            NodeKind::MethodCall {
+                object_type: Some("MissionPanel".to_string()),
+                method: "SetVisible".to_string(),
+            },
+        );
+        n_panel_vis
+            .params
+            .insert("target".to_string(), ParamValue::expr("missionpanel"));
+        n_panel_vis
+            .params
+            .insert("visible".to_string(), ParamValue::bool(true));
+
+        let mut n_cond = Node::new(
+            "n_cond",
+            NodeKind::ApiCall {
+                api_id: "create_condition".to_string(),
+            },
+        );
+        n_cond.result_var = Some("condition".to_string());
+        n_cond.params.insert(
+            "condition".to_string(),
+            ParamValue::string("[Exposed_Front,Exposed_Hip,!Exposed_All]"),
+        );
+
+        let mut n_lst = Node::new(
+            "n_lst",
+            NodeKind::SpawnListener {
+                listener_kind: SpawnListenerKind::LocalListener,
+                target_label: Some("generic_listener".to_string()),
+                event_name: None,
+            },
+        );
+        n_lst.result_var = Some("listener".to_string());
+        n_lst.params.insert(
+            "params".to_string(),
+            ParamValue::Map(vec![
+                ("nextcheckpoint".to_string(), ParamValue::string("cp2")),
+                ("maxduration".to_string(), ParamValue::number(5.0)),
+                ("panelmode".to_string(), ParamValue::number(2.0)),
+            ]),
+        );
+
+        for n in [n_area, n_zone, n_panel_vis, n_cond, n_lst] {
+            let _ = cp1_body.add_node(n);
+        }
+        let _ = cp1_body.add_edge(Edge::flow("f1", "n_area", "out_flow", "n_zone", "in_flow"));
+        let _ = cp1_body.add_edge(Edge::data("d1", "n_area", "out_area", "n_zone", "areas"));
+        let _ = cp1_body.add_edge(Edge::flow("f2", "n_zone", "out_flow", "n_pv", "in_flow"));
+        let _ = cp1_body.add_edge(Edge::flow("f3", "n_pv", "out_flow", "n_cond", "in_flow"));
+        let _ = cp1_body.add_edge(Edge::flow("f4", "n_cond", "out_flow", "n_lst", "in_flow"));
+
+        // cp2: DropItem -> SetVar(lastzone = null)
+        let mut cp2_body = BlockGraph::new();
+        let mut n_drop = Node::new(
+            "n_drop",
+            NodeKind::ApiCall {
+                api_id: "drop_item".to_string(),
+            },
+        );
+        n_drop
+            .params
+            .insert("itemtype".to_string(), ParamValue::string("Coat"));
+        n_drop
+            .params
+            .insert("stage".to_string(), ParamValue::string("Residence"));
+        n_drop.params.insert("x".to_string(), ParamValue::number(-26.6));
+        n_drop.params.insert("y".to_string(), ParamValue::number(-0.1));
+        n_drop
+            .params
+            .insert("z".to_string(), ParamValue::number(-120.0));
+
+        let mut n_clear_zone = Node::new(
+            "n_cz",
+            NodeKind::SetVar {
+                target: "lastzone".to_string(),
+                op: GraphAssignOp::Assign,
+            },
+        );
+        n_clear_zone
+            .params
+            .insert("value".to_string(), ParamValue::Null);
+
+        let _ = cp2_body.add_node(n_drop);
+        let _ = cp2_body.add_node(n_clear_zone);
+        let _ = cp2_body.add_edge(Edge::flow("fc1", "n_drop", "out_flow", "n_cz", "in_flow"));
+
+        let module = MissionModule {
+            id: "mod_tm".to_string(),
+            name: "testmission".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "flow_tm".to_string(),
+                name: "testmission".to_string(),
+                var_name: "testmission".to_string(),
+                auto_start: true,
+                shared_vars: vec![SharedVarDecl {
+                    name: "missionpanel".to_string(),
+                    init: ParamValue::expr("CreateMissionPanel()"),
+                }],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![ListenerBlock {
+                    id: "lst_reset".to_string(),
+                    name: "reset".to_string(),
+                    kind: SpawnListenerKind::Listener,
+                    event_name: None,
+                    auto_spawn: true,
+                    var_name: Some("resetthread".to_string()),
+                    params: vec![],
+                    body: reset_body,
+                }],
+                phases: vec![
+                    PhaseBlock {
+                        id: "p_cp1".to_string(),
+                        name: "cp1".to_string(),
+                        params: vec![],
+                        body: cp1_body,
+                        local_listeners: vec![],
+                    },
+                    PhaseBlock {
+                        id: "p_cp2".to_string(),
+                        name: "cp2".to_string(),
+                        params: vec![],
+                        body: cp2_body,
+                        local_listeners: vec![],
+                    },
+                ],
+            }],
+            functions: vec![FunctionBlock {
+                id: "fn_gl".to_string(),
+                name: "generic_listener".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+testmission = CreateThread(\"testmission\")
+
+testmission:
+\tthread = _this
+\tmissionpanel = CreateMissionPanel()
+\tthread.Goto(\"cp1\")
+\tresetthread = CreateListener(\"reset\")
+\treset:
+\t\tif _stagechanged & _state.Position.stage == \"Apart\"
+\t\t\tthread.Goto(\"cp1\")
+\tcp1:
+\t\tarea = CreateArea(type=\"sphere\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120), r=1.6, compass=false)
+\t\tzone = CreateZone(area)
+\t\tmissionpanel.SetVisible(true)
+\t\tcondition = CreateCondition(\"[Exposed_Front,Exposed_Hip,!Exposed_All]\")
+\t\tlistener = CreateListenerLocal(\"generic_listener\", nextcheckpoint=\"cp2\", maxduration=5, panelmode=2)
+\tcp2:
+\t\tDropItem(itemtype=\"Coat\", stage=\"Residence\", x=(-26.6), y=(-0.1), z=(-120))
+\t\tlastzone = null
+
+generic_listener:
+";
+        assert_eq!(code, expected);
+    }
+}

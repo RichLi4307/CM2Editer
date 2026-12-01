@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1 Step 4：.code AST 降级编译器核心）
+
+- **声明式 AST 降级编译器（`src/code_gen/lower.rs`，导出至 `src/code_gen/mod.rs`）**：
+  - 提供 `lower_module_to_ast`、`compile_module` 与 `compile_module_with_symbols` 完整编译管线（`GraphValidator` → `lower_module_to_ast` → `CodeEmitter::emit`）。
+  - 模块级降级：`init` 0 缩进顶部发射；`MissionFlow` 发射 `CreateThread`（若 `auto_start`）、主标签（`thread = _this` + `shared_vars` + `init_body` + 自动首阶段 `Goto`）、嵌套 `local_listeners` 与嵌套 `PhaseBlock` 子标签；`FunctionBlock` 与独立 `ListenerBlock` 不注入 `thread = _this` 且不自动创建线程。
+  - 控制流与数据求值：支持 `If`（`then`/`elseifs`/`else` + 显式 `out_next`）、`While`/`For`（含 `out_item` 引用）、`Break`/`Return`、`Goto`（保留 `out_flow` 后继）、`SetVar`/`GlobalVar`/`LocalVar`、Flow 输出变量按需绑定与纯数据节点（含 `GlobalState`、数学函数、`StateQuery`）按需内联求值。
+  - 声明式调用与逃生舱：`ApiCall` / `MethodCall` / `SpawnThread` / `SpawnListener` 严格按 `ApiEntry.params` 声明顺序生成 `Positional`/`Named`/`VariadicPositional`/`ExpandedNamedMap`，落实 `omit_if_default` 省略、可选位置参数不补 `null`、`MethodCall` 多态重载消歧及 `CreateList`/`Vector`/`Quaternion`/`Color`/`Range` 专用构造；完整支持 `ParamValue::Expr` → `RawExpr` 与 `RawCode` → `RawLines`。
+- **测试与质量**：新增 8 项编译器核心单元测试（含跨文件符号表编译与类 `testmission` 状态机黄金快照）；`cargo test` 全套件（245 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 新增（v3 M1 Step 3：v3 图抽象模型与验证器）
 
 - **增量隔离 v3 图内核（`src/graph/v3/`）**：新增 `value.rs`、`edge.rs`、`node.rs`、`module.rs`、`validation.rs` 与 `mod.rs` 并导出至 `src/graph/mod.rs`，不触碰旧 `src/graph/`、旧 `generator.rs` 与旧 UI，确保全仓编译持续绿灯。
