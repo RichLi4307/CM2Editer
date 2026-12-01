@@ -1,0 +1,1286 @@
+{
+  "version": "3.0",
+  "module": {
+    "id": "mod_messenger",
+    "name": "main",
+    "init": {
+      "nodes": [],
+      "edges": []
+    },
+    "flows": [
+      {
+        "id": "flow_messenger",
+        "name": "main",
+        "var_name": "mainthread",
+        "auto_start": true,
+        "shared_vars": [
+          {
+            "name": "chat",
+            "init": {
+              "kind": "Expr",
+              "value": "CreateMessengerChat(\"Messenger Example\", iconcolor=Color(1, 0, 0), icontext=\"MEx\", icontextcolor=Color(1, 1, 1))"
+            }
+          }
+        ],
+        "init_body": {
+          "nodes": [],
+          "edges": []
+        },
+        "local_listeners": [],
+        "phases": [
+          {
+            "id": "p_s1",
+            "name": "step1",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "s1_add",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "Add"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "orientation": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Left"
+                      }
+                    },
+                    "silent": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    },
+                    "text": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "This is an example to showcase the text messenger feature"
+                      }
+                    },
+                    "user": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Developer"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s1_list",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_list"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "items": {
+                      "kind": "List",
+                      "value": [
+                        {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "String",
+                            "value": "Open Gallery"
+                          }
+                        },
+                        {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "String",
+                            "value": "Skip"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s1_btns",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "SetButtons"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s1_lst",
+                  "kind": {
+                    "kind": "SpawnListener",
+                    "listener_kind": "Listener",
+                    "target_label": "waitforbutton",
+                    "event_name": null
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": "listener"
+                }
+              ],
+              "edges": [
+                {
+                  "id": "s1_d_btns",
+                  "kind": "Data",
+                  "from": {
+                    "node": "s1_list",
+                    "port": "out_list"
+                  },
+                  "to": {
+                    "node": "s1_btns",
+                    "port": "captions"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_add",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s1_btns",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_btns",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s1_lst",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": [
+              {
+                "id": "lst_wait",
+                "name": "waitforbutton",
+                "kind": "Listener",
+                "event_name": null,
+                "auto_spawn": false,
+                "var_name": null,
+                "params": [],
+                "body": {
+                  "nodes": [
+                    {
+                      "id": "w_if",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 1
+                      },
+                      "position": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "params": {
+                        "cond": {
+                          "kind": "Expr",
+                          "value": "chat.Clicked() == 0"
+                        },
+                        "elseif_cond_0": {
+                          "kind": "Expr",
+                          "value": "chat.Clicked() == 1"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "w_ga",
+                      "kind": {
+                        "kind": "Goto",
+                        "thread_expr": null,
+                        "target_label": "step2"
+                      },
+                      "position": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "w_gb",
+                      "kind": {
+                        "kind": "Goto",
+                        "thread_expr": null,
+                        "target_label": "step_skip"
+                      },
+                      "position": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null
+                    }
+                  ],
+                  "edges": [
+                    {
+                      "id": "w_e1",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "w_if",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "w_ga",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "w_e2",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "w_if",
+                        "port": "elseif_0"
+                      },
+                      "to": {
+                        "node": "w_gb",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "p_s2",
+            "name": "step2",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "s2_clr",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "SetButtons"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s2_cd",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_list"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s2_cd_set",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "chatdata",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s2_row0",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_list"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "named_items": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "text",
+                          {
+                            "kind": "Expr",
+                            "value": "GetImageReference(\"Images/test.png\")"
+                          }
+                        ],
+                        [
+                          "align",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "Left"
+                            }
+                          }
+                        ],
+                        [
+                          "user",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "Developer"
+                            }
+                          }
+                        ],
+                        [
+                          "delay",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 1.5
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s2_set0",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "chatdata[0]",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "s2_row0",
+                        "port": "out_list"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s2_goto",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": null,
+                    "target_label": "chatoutput"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "data",
+                          {
+                            "kind": "Expr",
+                            "value": "chatdata"
+                          }
+                        ],
+                        [
+                          "index",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 0.0
+                            }
+                          }
+                        ],
+                        [
+                          "nextstep",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "step3b"
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "s2_d_cd",
+                  "kind": "Data",
+                  "from": {
+                    "node": "s2_cd",
+                    "port": "out_list"
+                  },
+                  "to": {
+                    "node": "s2_cd_set",
+                    "port": "value"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s2_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s2_clr",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s2_cd_set",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s2_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s2_cd_set",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s2_set0",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s2_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s2_set0",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s2_goto",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_s3b",
+            "name": "step3b",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "s3_gal",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_gallery"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "callback_function": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "gallery_callback"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": "gallery"
+                },
+                {
+                  "id": "s3_show",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Gallery",
+                    "method": "Show"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "multiselect": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "gallery"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s3_snap",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_snapshot"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "direction": {
+                      "kind": "Expr",
+                      "value": "Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3))"
+                    },
+                    "fov": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 60.0
+                      }
+                    },
+                    "height": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -1.0
+                      }
+                    },
+                    "position": {
+                      "kind": "Expr",
+                      "value": "Vector3Sub(_state.CameraTarget.Crotch, Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3)))"
+                    },
+                    "width": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 864.0
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": "snapshotobject"
+                },
+                {
+                  "id": "s3_goto",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": null,
+                    "target_label": "step4"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "sso",
+                          {
+                            "kind": "Expr",
+                            "value": "snapshotobject"
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s3_clean",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "gallery",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Null"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "s3_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s3_gal",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s3_show",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s3_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s3_show",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s3_snap",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s3_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s3_snap",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s3_goto",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s3_3",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s3_goto",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s3_clean",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_s4",
+            "name": "step4",
+            "params": [
+              "sso"
+            ],
+            "body": {
+              "nodes": [
+                {
+                  "id": "s4_save",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Snapshot",
+                    "method": "Save"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "hidden": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "sso"
+                    }
+                  },
+                  "label": null,
+                  "result_var": "file"
+                },
+                {
+                  "id": "s4_add",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "Add"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "orientation": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Left"
+                      }
+                    },
+                    "silent": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    },
+                    "text": {
+                      "kind": "Expr",
+                      "value": "file"
+                    },
+                    "user": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Developer"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s4_del",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "delete_snapshot"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "image_reference": {
+                      "kind": "Expr",
+                      "value": "file"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "s4_null",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "sso",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Null"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "s4_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s4_save",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s4_add",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s4_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s4_add",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s4_del",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s4_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s4_del",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s4_null",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_skip",
+            "name": "step_skip",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "sk_clr",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "SetButtons"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "sk_add",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "Add"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "orientation": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Left"
+                      }
+                    },
+                    "silent": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    },
+                    "text": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Skipped gallery step."
+                      }
+                    },
+                    "user": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Developer"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "sk_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "sk_clr",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "sk_add",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_co",
+            "name": "chatoutput",
+            "params": [
+              "data",
+              "index",
+              "nextstep"
+            ],
+            "body": {
+              "nodes": [
+                {
+                  "id": "co_add",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MessengerChat",
+                    "method": "Add"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "orientation": {
+                      "kind": "Expr",
+                      "value": "data[index].align"
+                    },
+                    "silent": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "chat"
+                    },
+                    "text": {
+                      "kind": "Expr",
+                      "value": "data[index].text"
+                    },
+                    "user": {
+                      "kind": "Expr",
+                      "value": "data[index].user"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "co_if",
+                  "kind": {
+                    "kind": "If",
+                    "elseif_count": 0
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "cond": {
+                      "kind": "Expr",
+                      "value": "data[index + 1] != null"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "co_loop",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": null,
+                    "target_label": "chatoutput"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "data",
+                          {
+                            "kind": "Expr",
+                            "value": "data"
+                          }
+                        ],
+                        [
+                          "index",
+                          {
+                            "kind": "Expr",
+                            "value": "index + 1"
+                          }
+                        ],
+                        [
+                          "nextstep",
+                          {
+                            "kind": "Expr",
+                            "value": "nextstep"
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "co_next",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": null,
+                    "target_label": null
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "label": {
+                      "kind": "Expr",
+                      "value": "nextstep"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "co_e1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "co_add",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "co_if",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "co_et",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "co_if",
+                    "port": "out_true"
+                  },
+                  "to": {
+                    "node": "co_loop",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "co_ef",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "co_if",
+                    "port": "out_false"
+                  },
+                  "to": {
+                    "node": "co_next",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "id": "fn_gallery_cb",
+        "name": "gallery_callback",
+        "params": [
+          "data"
+        ],
+        "body": {
+          "nodes": [
+            {
+              "id": "cb_if",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "data != null"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "cb_ret_ok",
+              "kind": {
+                "kind": "Return",
+                "has_value": true
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": true
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "cb_ret_no",
+              "kind": {
+                "kind": "Return",
+                "has_value": true
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": false
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "cb_et",
+              "kind": "Flow",
+              "from": {
+                "node": "cb_if",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "cb_ret_ok",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "cb_ef",
+              "kind": "Flow",
+              "from": {
+                "node": "cb_if",
+                "port": "out_false"
+              },
+              "to": {
+                "node": "cb_ret_no",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        }
+      }
+    ],
+    "listeners": []
+  },
+  "meta": {},
+  "viewport": {
+    "x": 0.0,
+    "y": 0.0,
+    "zoom": 1.0
+  }
+}

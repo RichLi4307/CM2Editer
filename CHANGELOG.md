@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1 Step 5 / M1.6：JSON v3.0 序列化、ProjectV3 工程管理与端到端黄金快照）
+
+- **JSON v3.0 序列化（`src/serializer/v3.rs`，导出至 `src/serializer/mod.rs`）**：
+  - 新增 `GraphDocumentV3`（固定 `version: "3.0"`）、`ViewportV3` 与 `GRAPH_VERSION_V3`，严守 `serializer` 不依赖 `api` 模块边界；
+  - `from_json` 对 `"1.0"`、`"2.0"` 或缺失 `version` 的旧版文档返回明确 `FlowError::VersionMismatch`。
+- **v3 工程管理（`src/project_v3.rs`，导出至 `src/lib.rs`）**：
+  - 新增 `ProjectV3` 与 `CodeModuleFile`（保留旧 `src/project.rs` 暂不破坏旧 UI）：允许打开/导出无 `meta.json` 的外部 CM2 工程，为缺失 `.cm2editor/*.code.json` 的外部 `.code` 保留 `code_text_dirty` 原文，汇总跨文件 `ProjectSymbolTable` 进行全工程验证与编译，`export` 跳过 `.cm2editor/` 并保留 `Images/` 等资源目录。
+- **端到端黄金快照与集成测试（`tests/v3_golden_snapshots.rs` + `tests/fixtures/v3_golden/`）**：
+  - 落盘 4 组成对黄金夹具：`snapshot1_test_mission/{common,main}.{v3.json,golden.code}`、`snapshot2_messenger/main.{v3.json,golden.code}` 与 `snapshot3_hud_state/main.{v3.json,golden.code}`；
+  - 新增 5 组全链路集成测试（`读取 JSON v3.0 -> 反序列化 -> 工程级校验 -> 编译 .code -> 精确比对 .golden.code + JSON 无损往返`），覆盖无 `meta.json` 双文件 `Test` 模组（`common` 无 `Local("thread", _this)`）、`MessengerExample`（含 `SetButtons(CreateList(...))` / 无参 `SetButtons()` / `CreateGallery` 回调 `return` / `Goto` 后 `out_flow` 清理）与多面板 HUD（顶层 0 缩进 `Global("notice_panel", ...)` / 顶层 `EventListener` / 4 种 `StateQuery` / `If-elseif-else + out_next` / `timer / 2.5` / 3 行 `RawCode`），全量校验语法不变量。
+- **合并修复 P2-1 / P2-2 / P2-3（`src/api/catalog/objects.rs`、`src/graph/v3/validation.rs`）**：
+  - **P2-3**：在 `ApiCatalog` 为 `MessengerChat.SetButtons` 补充无参清空重载 `messenger_set_buttons_clear`；
+  - **P2-1**：对 `ObjectType = "Thread"` 匹配到的官方内置方法（如 `Thread.Goto`、`Thread.GetLabel`）同样启用必填参数校验，仅对自定义子标签放行；
+  - **P2-2**：提取共享路径解析辅助函数，使 `StateQueryKind::StatePath` 兼容合法下标访问路径（如 `NPCs[0].ID`、`Items["Dildo"]`、`NPCs[0].SeesPlayer`），同时拦截空段或未闭合括号。
+- **验证**：`cargo test` 全套件（264 lib + 14 integration）全部通过，`cargo clippy --lib` 与 `cargo clippy --test v3_golden_snapshots` 0 warnings。
+
 ### 修复（v3 M1.4 + M1.5 第二轮红队复审剩余 P1 修复）
 
 - **P1-A（`MissionFlow` 条件首跳同帧覆写回归，`src/code_gen/lower.rs`）**：

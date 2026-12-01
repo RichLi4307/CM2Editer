@@ -1,0 +1,642 @@
+{
+  "version": "3.0",
+  "module": {
+    "id": "mod_common",
+    "name": "common",
+    "init": {
+      "nodes": [],
+      "edges": []
+    },
+    "flows": [],
+    "functions": [
+      {
+        "id": "fn_generic_listener",
+        "name": "generic_listener",
+        "params": [
+          "zone",
+          "panel",
+          "condition",
+          "nextcheckpoint",
+          "maxduration"
+        ],
+        "body": {
+          "nodes": [
+            {
+              "id": "gl_if",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "zone.Inside() & condition.Check()"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_dur",
+              "kind": {
+                "kind": "SetVar",
+                "target": "duration",
+                "op": "AddAssign"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Expr",
+                  "value": "_timediff"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_col_ok",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "SetColor"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "alpha": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.6
+                  }
+                },
+                "blue": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.35
+                  }
+                },
+                "green": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.85
+                  }
+                },
+                "red": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.2
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "zone"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_gauge_ok",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "MissionPanel",
+                "method": "SetGaugeProgress"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "progress": {
+                  "kind": "Expr",
+                  "value": "duration / maxduration"
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "panel"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_if_dur",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "duration >= maxduration"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_goto",
+              "kind": {
+                "kind": "Goto",
+                "thread_expr": "thread",
+                "target_label": null
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "label": {
+                  "kind": "Expr",
+                  "value": "nextcheckpoint"
+                },
+                "params": {
+                  "kind": "Map",
+                  "value": [
+                    [
+                      "lastzone",
+                      {
+                        "kind": "Expr",
+                        "value": "zone"
+                      }
+                    ]
+                  ]
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_reset_dur",
+              "kind": {
+                "kind": "SetVar",
+                "target": "duration",
+                "op": "Assign"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.0
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_col_wait",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "SetColor"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "alpha": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.45
+                  }
+                },
+                "blue": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.25
+                  }
+                },
+                "green": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.25
+                  }
+                },
+                "red": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.9
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "zone"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "gl_gauge_reset",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "MissionPanel",
+                "method": "SetGaugeProgress"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "progress": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.0
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "panel"
+                }
+              },
+              "label": null,
+              "result_var": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "gl_e_t",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_if",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "gl_dur",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_ok_0",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_dur",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "gl_col_ok",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_ok_1",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_col_ok",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "gl_gauge_ok",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_ok_2",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_gauge_ok",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "gl_if_dur",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_e_done",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_if_dur",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "gl_goto",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_e_f",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_if",
+                "port": "out_false"
+              },
+              "to": {
+                "node": "gl_reset_dur",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_rst_0",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_reset_dur",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "gl_col_wait",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "gl_rst_1",
+              "kind": "Flow",
+              "from": {
+                "node": "gl_col_wait",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "gl_gauge_reset",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        }
+      },
+      {
+        "id": "fn_generic_travellistener",
+        "name": "generic_travellistener",
+        "params": [
+          "nextcheckpoint",
+          "nextparameters"
+        ],
+        "body": {
+          "nodes": [
+            {
+              "id": "tl_if",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "zone.Inside() & !violated"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_col",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "SetColor"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "alpha": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.5
+                  }
+                },
+                "blue": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 1.0
+                  }
+                },
+                "green": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.6
+                  }
+                },
+                "red": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.2
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "zone"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_goto",
+              "kind": {
+                "kind": "Goto",
+                "thread_expr": "thread",
+                "target_label": null
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "label": {
+                  "kind": "Expr",
+                  "value": "nextcheckpoint"
+                },
+                "params": {
+                  "kind": "Map",
+                  "value": [
+                    [
+                      "nextparameters",
+                      {
+                        "kind": "Expr",
+                        "value": "nextparameters"
+                      }
+                    ]
+                  ]
+                }
+              },
+              "label": null,
+              "result_var": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "tl_e1",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_if",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "tl_col",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "tl_e2",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_col",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "tl_goto",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        }
+      },
+      {
+        "id": "fn_wait_listener",
+        "name": "wait_listener",
+        "params": [
+          "duration",
+          "thread",
+          "nextcheckpoint",
+          "zone"
+        ],
+        "body": {
+          "nodes": [
+            {
+              "id": "wl_add",
+              "kind": {
+                "kind": "SetVar",
+                "target": "elapsed",
+                "op": "AddAssign"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Expr",
+                  "value": "_timediff"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "wl_if",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "elapsed >= duration"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "wl_goto",
+              "kind": {
+                "kind": "Goto",
+                "thread_expr": "thread",
+                "target_label": null
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "label": {
+                  "kind": "Expr",
+                  "value": "nextcheckpoint"
+                }
+              },
+              "label": null,
+              "result_var": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "wl_e1",
+              "kind": "Flow",
+              "from": {
+                "node": "wl_add",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "wl_if",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "wl_e2",
+              "kind": "Flow",
+              "from": {
+                "node": "wl_if",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "wl_goto",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        }
+      }
+    ],
+    "listeners": []
+  },
+  "meta": {},
+  "viewport": {
+    "x": 0.0,
+    "y": 0.0,
+    "zoom": 1.0
+  }
+}

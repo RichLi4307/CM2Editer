@@ -1241,9 +1241,7 @@ fn validate_node(
                     Some(&node.id),
                     None,
                 );
-            } else if let Some(obj) = object_type
-                && obj != "Thread"
-            {
+            } else if let Some(obj) = object_type {
                 let matches: Vec<&ApiEntry> = ctx
                     .catalog
                     .methods_for_object(obj)
@@ -1251,13 +1249,15 @@ fn validate_node(
                     .filter(|e| e.code_name == *method)
                     .collect();
                 if matches.is_empty() {
-                    ctx.error(
-                        "UNKNOWN_OBJECT_METHOD",
-                        format!("object `{obj}` has no official method `{method}`"),
-                        Some(block_id),
-                        Some(&node.id),
-                        None,
-                    );
+                    if obj != "Thread" {
+                        ctx.error(
+                            "UNKNOWN_OBJECT_METHOD",
+                            format!("object `{obj}` has no official method `{method}`"),
+                            Some(block_id),
+                            Some(&node.id),
+                            None,
+                        );
+                    }
                 } else if let Some(best) = select_best_method_overload(node, graph, &matches) {
                     validate_required_entry_params(node, graph, best, block_id, ctx);
                 }
@@ -1395,11 +1395,7 @@ fn validate_node(
             query: StateQueryKind::StatePath { path },
         } => {
             let trimmed = path.trim();
-            if !trimmed.is_empty()
-                && (trimmed.starts_with('.')
-                    || trimmed.ends_with('.')
-                    || trimmed.split('.').any(|seg| !is_valid_code_ident(seg)))
-            {
+            if !trimmed.is_empty() && !is_valid_member_or_index_path(trimmed) {
                 ctx.error(
                     "INVALID_STATE_PATH",
                     format!("StatePath query `{path}` has invalid or empty path segment"),
@@ -1520,6 +1516,47 @@ fn select_best_method_overload<'a>(
         })
 }
 
+fn split_ident_prefix(s: &str) -> (&str, &str) {
+    let ident_len = s
+        .char_indices()
+        .take_while(|(_, ch)| ch.is_ascii_alphanumeric() || *ch == '_')
+        .last()
+        .map_or(0, |(idx, ch)| idx + ch.len_utf8());
+    s.split_at(ident_len)
+}
+
+fn validate_path_suffix(mut rest: &str) -> std::result::Result<(), String> {
+    while !rest.is_empty() {
+        if let Some(after_dot) = rest.strip_prefix('.') {
+            let (seg, next_rest) = split_ident_prefix(after_dot);
+            if seg.is_empty() || !is_valid_code_ident(seg) {
+                return Err("has invalid member segment after `.`".to_string());
+            }
+            rest = next_rest;
+        } else if let Some(after_open) = rest.strip_prefix('[') {
+            let Some(close_rel) = find_matching_bracket(after_open) else {
+                return Err("has unclosed `[` bracket".to_string());
+            };
+            if after_open[..close_rel].trim().is_empty() {
+                return Err("has empty index `[]`".to_string());
+            }
+            rest = &after_open[close_rel + 1..];
+        } else {
+            return Err(format!("contains invalid syntax near `{rest}`"));
+        }
+    }
+    Ok(())
+}
+
+fn is_valid_member_or_index_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
+        return false;
+    }
+    let (root, rest) = split_ident_prefix(trimmed);
+    is_valid_code_ident(root) && validate_path_suffix(rest).is_ok()
+}
+
 fn validate_lvalue_target(
     target: &str,
     block_id: &str,
@@ -1538,12 +1575,7 @@ fn validate_lvalue_target(
         return;
     }
 
-    let ident_len = trimmed
-        .char_indices()
-        .take_while(|(_, ch)| ch.is_ascii_alphanumeric() || *ch == '_')
-        .last()
-        .map_or(0, |(idx, ch)| idx + ch.len_utf8());
-    let root = &trimmed[..ident_len];
+    let (root, rest) = split_ident_prefix(trimmed);
     if !is_valid_code_ident(root) {
         ctx.error(
             "INVALID_IDENTIFIER",
@@ -1565,58 +1597,14 @@ fn validate_lvalue_target(
         return;
     }
 
-    let mut rest = &trimmed[ident_len..];
-    while !rest.is_empty() {
-        if let Some(after_dot) = rest.strip_prefix('.') {
-            let seg_len = after_dot
-                .char_indices()
-                .take_while(|(_, ch)| ch.is_ascii_alphanumeric() || *ch == '_')
-                .last()
-                .map_or(0, |(idx, ch)| idx + ch.len_utf8());
-            let seg = &after_dot[..seg_len];
-            if seg.is_empty() || !is_valid_code_ident(seg) {
-                ctx.error(
-                    "INVALID_LVALUE",
-                    format!("SetVar target `{target}` has invalid member segment after `.`"),
-                    Some(block_id),
-                    Some(node_id),
-                    None,
-                );
-                return;
-            }
-            rest = &after_dot[seg_len..];
-        } else if let Some(after_open) = rest.strip_prefix('[') {
-            let Some(close_rel) = find_matching_bracket(after_open) else {
-                ctx.error(
-                    "INVALID_LVALUE",
-                    format!("SetVar target `{target}` has unclosed `[` bracket"),
-                    Some(block_id),
-                    Some(node_id),
-                    None,
-                );
-                return;
-            };
-            if after_open[..close_rel].trim().is_empty() {
-                ctx.error(
-                    "INVALID_LVALUE",
-                    format!("SetVar target `{target}` has empty index `[]`"),
-                    Some(block_id),
-                    Some(node_id),
-                    None,
-                );
-                return;
-            }
-            rest = &after_open[close_rel + 1..];
-        } else {
-            ctx.error(
-                "INVALID_LVALUE",
-                format!("SetVar target `{target}` contains invalid syntax near `{rest}`"),
-                Some(block_id),
-                Some(node_id),
-                None,
-            );
-            return;
-        }
+    if let Err(reason) = validate_path_suffix(rest) {
+        ctx.error(
+            "INVALID_LVALUE",
+            format!("SetVar target `{target}` {reason}"),
+            Some(block_id),
+            Some(node_id),
+            None,
+        );
     }
 }
 
@@ -1738,7 +1726,7 @@ fn find_catalog_param_spec<'a>(
         NodeKind::MethodCall {
             object_type: Some(obj),
             method,
-        } if obj != "Thread" => {
+        } => {
             let matches: Vec<&ApiEntry> = catalog
                 .methods_for_object(obj)
                 .into_iter()
@@ -3659,6 +3647,114 @@ mod tests {
                 .filter(|i| i.code == "DUPLICATE_HANDLE_VAR")
                 .count(),
             2
+        );
+    }
+
+    #[test]
+    fn test_p2_1_p2_2_p2_3_thread_required_bracket_statepath_and_set_buttons_clear() {
+        let catalog = ApiCatalog::global();
+
+        // P2-1: Thread.Goto 官方内置方法漏填 label_name 报错，Thread.CustomSubLabel 放行
+        let mut mod_thread = sample_module();
+        let mut body_thread = BlockGraph::new();
+        let _ = body_thread.add_node(Node::new(
+            "m_goto_missing",
+            NodeKind::MethodCall {
+                object_type: Some("Thread".to_string()),
+                method: "Goto".to_string(),
+            },
+        ));
+        let mut n_sub = Node::new(
+            "m_custom",
+            NodeKind::MethodCall {
+                object_type: Some("Thread".to_string()),
+                method: "CustomSubLabel".to_string(),
+            },
+        );
+        n_sub.params.insert(
+            "params".to_string(),
+            ParamValue::Map(vec![("arg".to_string(), ParamValue::number(1.0))]),
+        );
+        let _ = body_thread.add_node(n_sub);
+        let _ = body_thread.add_edge(Edge::flow(
+            "ef_t",
+            "m_goto_missing",
+            "out_flow",
+            "m_custom",
+            "in_flow",
+        ));
+        mod_thread.init = body_thread;
+        let rep_thread = GraphValidator::validate_module(&mod_thread, catalog);
+        assert!(
+            rep_thread
+                .errors()
+                .iter()
+                .any(|i| i.code == "MISSING_REQUIRED_PARAM" && i.node_id.as_deref() == Some("m_goto_missing"))
+        );
+        assert!(
+            !rep_thread
+                .errors()
+                .iter()
+                .any(|i| i.node_id.as_deref() == Some("m_custom"))
+        );
+
+        // P2-2: 合法下标路径允许，非法段报错；P2-3: 无参 MessengerChat.SetButtons() 合法
+        let mut mod_ok = sample_module();
+        let mut body_ok = BlockGraph::new();
+        for (id, path) in [
+            ("sq_npc", "NPCs[0].ID"),
+            ("sq_item", "Items[\"Dildo\"]"),
+            ("sq_stage", "Position.stage"),
+        ] {
+            let _ = body_ok.add_node(Node::new(
+                id,
+                NodeKind::StateQuery {
+                    query: StateQueryKind::StatePath {
+                        path: path.to_string(),
+                    },
+                },
+            ));
+        }
+        let mut n_btn_clear = Node::new(
+            "mc_clear",
+            NodeKind::MethodCall {
+                object_type: Some("MessengerChat".to_string()),
+                method: "SetButtons".to_string(),
+            },
+        );
+        n_btn_clear
+            .params
+            .insert("target".to_string(), ParamValue::expr("chat"));
+        let _ = body_ok.add_node(n_btn_clear);
+        mod_ok.init = body_ok;
+        let rep_ok = GraphValidator::validate_module(&mod_ok, catalog);
+        assert!(rep_ok.is_ok(), "unexpected errors: {:?}", rep_ok.errors());
+
+        let mut mod_bad_sp = sample_module();
+        let mut body_bad_sp = BlockGraph::new();
+        for (id, path) in [
+            ("sp1", ".Position"),
+            ("sp2", "NPCs[]"),
+            ("sp3", "NPCs[0"),
+        ] {
+            let _ = body_bad_sp.add_node(Node::new(
+                id,
+                NodeKind::StateQuery {
+                    query: StateQueryKind::StatePath {
+                        path: path.to_string(),
+                    },
+                },
+            ));
+        }
+        mod_bad_sp.init = body_bad_sp;
+        let rep_bad_sp = GraphValidator::validate_module(&mod_bad_sp, catalog);
+        assert_eq!(
+            rep_bad_sp
+                .errors()
+                .iter()
+                .filter(|i| i.code == "INVALID_STATE_PATH")
+                .count(),
+            3
         );
     }
 }

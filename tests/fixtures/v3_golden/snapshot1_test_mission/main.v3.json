@@ -1,0 +1,1618 @@
+{
+  "version": "3.0",
+  "module": {
+    "id": "mod_main",
+    "name": "main",
+    "init": {
+      "nodes": [],
+      "edges": []
+    },
+    "flows": [
+      {
+        "id": "flow_tm",
+        "name": "testmission",
+        "var_name": "testmission",
+        "auto_start": true,
+        "shared_vars": [
+          {
+            "name": "missionpanel",
+            "init": {
+              "kind": "Expr",
+              "value": "CreateMissionPanel()"
+            }
+          },
+          {
+            "name": "cond",
+            "init": {
+              "kind": "Literal",
+              "value": {
+                "kind": "String",
+                "value": "[Exposed_Front,Exposed_Hip,!Exposed_All]"
+              }
+            }
+          },
+          {
+            "name": "subtitles",
+            "init": {
+              "kind": "Expr",
+              "value": "CreateText()"
+            }
+          },
+          {
+            "name": "lastzone",
+            "init": {
+              "kind": "Null"
+            }
+          }
+        ],
+        "init_body": {
+          "nodes": [
+            {
+              "id": "i_size",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Text",
+                "method": "SetSize"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "size": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 50.0
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "subtitles"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "i_anc",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Text",
+                "method": "SetAnchor"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "anchor_x": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.5
+                  }
+                },
+                "anchor_y": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Number",
+                    "value": 0.4
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "subtitles"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "i_front",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Text",
+                "method": "SetFrontLayer"
+              },
+              "position": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "params": {
+                "in_frontlayer": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": true
+                  }
+                },
+                "target": {
+                  "kind": "Expr",
+                  "value": "subtitles"
+                }
+              },
+              "label": null,
+              "result_var": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "init_0",
+              "kind": "Flow",
+              "from": {
+                "node": "i_size",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "i_anc",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "init_1",
+              "kind": "Flow",
+              "from": {
+                "node": "i_anc",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "i_front",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        },
+        "local_listeners": [
+          {
+            "id": "lst_reset",
+            "name": "reset",
+            "kind": "Listener",
+            "event_name": null,
+            "auto_spawn": true,
+            "var_name": "resetthread",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "r_if",
+                  "kind": {
+                    "kind": "If",
+                    "elseif_count": 0
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "cond": {
+                      "kind": "Expr",
+                      "value": "_stagechanged & _state.Position.stage == \"Apart\""
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "r_goto",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": null,
+                    "target_label": "cp1"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "re1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "r_if",
+                    "port": "out_true"
+                  },
+                  "to": {
+                    "node": "r_goto",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            }
+          }
+        ],
+        "phases": [
+          {
+            "id": "p_cp1",
+            "name": "cp1",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "c1_area",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_area_sphere"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "compass": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": false
+                      }
+                    },
+                    "r": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 1.6
+                      }
+                    },
+                    "stage": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Residence"
+                      }
+                    },
+                    "type": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "sphere"
+                      }
+                    },
+                    "x": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -26.6
+                      }
+                    },
+                    "y": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -0.1
+                      }
+                    },
+                    "z": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -120.0
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": "area"
+                },
+                {
+                  "id": "c1_zone",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_zone"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "areas": {
+                      "kind": "Expr",
+                      "value": "area"
+                    }
+                  },
+                  "label": null,
+                  "result_var": "zone"
+                },
+                {
+                  "id": "c1_zvis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Zone",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "zone"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1_vis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "missionpanel"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1_gvis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetGaugeVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "missionpanel"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1_txt",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetText"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "missionpanel"
+                    },
+                    "text": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Flash your front and back"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1_cond",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_condition"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "condition": {
+                      "kind": "Expr",
+                      "value": "cond"
+                    }
+                  },
+                  "label": null,
+                  "result_var": "condition"
+                },
+                {
+                  "id": "c1_lst",
+                  "kind": {
+                    "kind": "SpawnListener",
+                    "listener_kind": "LocalListener",
+                    "target_label": "generic_listener",
+                    "event_name": null
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "zone",
+                          {
+                            "kind": "Expr",
+                            "value": "zone"
+                          }
+                        ],
+                        [
+                          "panel",
+                          {
+                            "kind": "Expr",
+                            "value": "missionpanel"
+                          }
+                        ],
+                        [
+                          "condition",
+                          {
+                            "kind": "Expr",
+                            "value": "condition"
+                          }
+                        ],
+                        [
+                          "nextcheckpoint",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "cp1b"
+                            }
+                          }
+                        ],
+                        [
+                          "maxduration",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 5.0
+                            }
+                          }
+                        ],
+                        [
+                          "duration",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 0.0
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": "listener"
+                }
+              ],
+              "edges": [
+                {
+                  "id": "cp1_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_area",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_zone",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_zone",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_zvis",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_zvis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_vis",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_3",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_vis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_gvis",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_4",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_gvis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_txt",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_5",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_txt",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_cond",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1_6",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1_cond",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1_lst",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_cp1b",
+            "name": "cp1b",
+            "params": [
+              "lastzone"
+            ],
+            "body": {
+              "nodes": [
+                {
+                  "id": "c1b_bs",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "show_blackscreen"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "duration": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 1.1
+                      }
+                    },
+                    "fadein": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.2
+                      }
+                    },
+                    "fadeout": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.2
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1b_clr",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Text",
+                    "method": "Clear"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "subtitles"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1b_add",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Text",
+                    "method": "Add"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "delay": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.5
+                      }
+                    },
+                    "duration": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.75
+                      }
+                    },
+                    "fadein": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.0
+                      }
+                    },
+                    "fadeout": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 0.1
+                      }
+                    },
+                    "target": {
+                      "kind": "Expr",
+                      "value": "subtitles"
+                    },
+                    "text": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Click"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c1b_lst",
+                  "kind": {
+                    "kind": "SpawnListener",
+                    "listener_kind": "Listener",
+                    "target_label": "wait_listener",
+                    "event_name": null
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "duration",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 0.5
+                            }
+                          }
+                        ],
+                        [
+                          "thread",
+                          {
+                            "kind": "Expr",
+                            "value": "thread"
+                          }
+                        ],
+                        [
+                          "nextcheckpoint",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "cp2"
+                            }
+                          }
+                        ],
+                        [
+                          "zone",
+                          {
+                            "kind": "Expr",
+                            "value": "lastzone"
+                          }
+                        ],
+                        [
+                          "elapsed",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 0.0
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": "listener"
+                }
+              ],
+              "edges": [
+                {
+                  "id": "cp1b_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1b_bs",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1b_clr",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1b_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1b_clr",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1b_add",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp1b_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c1b_add",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c1b_lst",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_cp2",
+            "name": "cp2",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "c2_drop",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "drop_item"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "itemtype": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Coat"
+                      }
+                    },
+                    "stage": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Residence"
+                      }
+                    },
+                    "x": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -26.6
+                      }
+                    },
+                    "y": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -0.1
+                      }
+                    },
+                    "z": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": -120.0
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_hc",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "lock_handcuffs"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "handcuffstype": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "KeyHandcuff"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_snd",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "play_sound_effect"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "sound_effect_name": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Unlock"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_rng",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "random_int_max"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "max_exclusive": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 2.0
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_set_r",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "r",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_if",
+                  "kind": {
+                    "kind": "If",
+                    "elseif_count": 0
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "cond": {
+                      "kind": "Expr",
+                      "value": "r == 0"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_p1",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_list"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "named_items": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "stage",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "Residence"
+                            }
+                          }
+                        ],
+                        [
+                          "x",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -26.6
+                            }
+                          }
+                        ],
+                        [
+                          "y",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -0.1
+                            }
+                          }
+                        ],
+                        [
+                          "z",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -110.0
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_s1",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "position",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "c2_p1",
+                        "port": "out_list"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_p2",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_list"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "named_items": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "stage",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "Residence"
+                            }
+                          }
+                        ],
+                        [
+                          "x",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -18.21
+                            }
+                          }
+                        ],
+                        [
+                          "y",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -0.09
+                            }
+                          }
+                        ],
+                        [
+                          "z",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": -123.92
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_s2",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "position",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "c2_p2",
+                        "port": "out_list"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_area",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_area_sphere"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "r": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 1.2
+                      }
+                    },
+                    "stage": {
+                      "kind": "Expr",
+                      "value": "position.stage"
+                    },
+                    "type": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "sphere"
+                      }
+                    },
+                    "x": {
+                      "kind": "Expr",
+                      "value": "position.x"
+                    },
+                    "y": {
+                      "kind": "Expr",
+                      "value": "position.y"
+                    },
+                    "z": {
+                      "kind": "Expr",
+                      "value": "position.z"
+                    }
+                  },
+                  "label": null,
+                  "result_var": "area"
+                },
+                {
+                  "id": "c2_zone",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "create_zone"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "areas": {
+                      "kind": "Expr",
+                      "value": "area"
+                    }
+                  },
+                  "label": null,
+                  "result_var": "zone"
+                },
+                {
+                  "id": "c2_zvis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Zone",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "zone"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": true
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c2_lst",
+                  "kind": {
+                    "kind": "SpawnListener",
+                    "listener_kind": "LocalListener",
+                    "target_label": "generic_travellistener",
+                    "event_name": null
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "params": {
+                      "kind": "Map",
+                      "value": [
+                        [
+                          "nextcheckpoint",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "String",
+                              "value": "cp3"
+                            }
+                          }
+                        ],
+                        [
+                          "nextparameters",
+                          {
+                            "kind": "Expr",
+                            "value": "position"
+                          }
+                        ],
+                        [
+                          "violated",
+                          {
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Bool",
+                              "value": false
+                            }
+                          }
+                        ]
+                      ]
+                    }
+                  },
+                  "label": null,
+                  "result_var": "listener"
+                }
+              ],
+              "edges": [
+                {
+                  "id": "cp2_d_r",
+                  "kind": "Data",
+                  "from": {
+                    "node": "c2_rng",
+                    "port": "out_value"
+                  },
+                  "to": {
+                    "node": "c2_set_r",
+                    "port": "value"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_a_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_drop",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_hc",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_a_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_hc",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_snd",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_a_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_snd",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_set_r",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_a_3",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_set_r",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_if",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_t",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_if",
+                    "port": "out_true"
+                  },
+                  "to": {
+                    "node": "c2_s1",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_f",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_if",
+                    "port": "out_false"
+                  },
+                  "to": {
+                    "node": "c2_s2",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_n",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_if",
+                    "port": "out_next"
+                  },
+                  "to": {
+                    "node": "c2_area",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_b_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_area",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_zone",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_b_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_zone",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_zvis",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_b_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c2_zvis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_lst",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          },
+          {
+            "id": "p_cp3",
+            "name": "cp3",
+            "params": [
+              "nextparameters"
+            ],
+            "body": {
+              "nodes": [
+                {
+                  "id": "c3_gvis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetGaugeVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "missionpanel"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": false
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c3_vis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "missionpanel"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": false
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c3_clr",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Text",
+                    "method": "Clear"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "subtitles"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
+                {
+                  "id": "c3_null",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "lastzone",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Null"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                }
+              ],
+              "edges": [
+                {
+                  "id": "cp3_0",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c3_gvis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c3_vis",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp3_1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c3_vis",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c3_clr",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp3_2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "c3_clr",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c3_null",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": []
+          }
+        ]
+      }
+    ],
+    "functions": [],
+    "listeners": []
+  },
+  "meta": {},
+  "viewport": {
+    "x": 0.0,
+    "y": 0.0,
+    "zoom": 1.0
+  }
+}

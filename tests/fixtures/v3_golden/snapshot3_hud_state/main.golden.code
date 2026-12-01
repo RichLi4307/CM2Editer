@@ -1,0 +1,47 @@
+Global("notice_panel", CreateMissionPanel())
+hud_thread = CreateThread("hud_main")
+npc_thread = CreateThread("npc_patrol")
+hud_evt_listener = CreateEventListener("on_notice_event", "hud_notice")
+
+hud_main:
+	Local("thread", _this)
+	Local("hud", CreateMissionPanel())
+	Local("banner", CreateText())
+	Local("timer", 0)
+	thread.Goto("intro")
+	banner.SetSize(38)
+	banner.SetAnchor(0.5, 0.85)
+	hud.SetVisible(true)
+	hud.SetGaugeVisible(true)
+	intro:
+		hud.SetText("Scanning outfit & NPCs...")
+		SetEvent("hud_notice", "Patrol Initialized")
+		thread.Goto("watch")
+	watch:
+		if _state.Cosplay["Maid"] == true
+			timer += _timediff
+			hud.SetGaugeProgress(timer / 2.5)
+			for idx in Range(3)
+				Log(_state.Handcuffs.Type == "KeyHandcuff")
+				break
+		elseif _state.AdultToys.Vibrator != null
+			# custom HUD alert
+			banner.Clear()
+			banner.Add(text="Toy Equipped Alert", duration=1.5)
+		else
+			hud.SetText("Clear")
+			timer = 0
+		Log(_state.NPCs[0].SeesPlayer)
+
+npc_patrol:
+	Local("thread", _this)
+	Local("patrol_active", true)
+	thread.Goto("patrol")
+	patrol:
+		while patrol_active
+			Log("patrolling")
+			break
+
+on_notice_event:
+	notice_panel.SetVisible(true)
+	notice_panel.SetText(_eventdata)

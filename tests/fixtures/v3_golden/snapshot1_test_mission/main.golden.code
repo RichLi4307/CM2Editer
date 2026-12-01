@@ -1,0 +1,48 @@
+testmission = CreateThread("testmission")
+
+testmission:
+	Local("thread", _this)
+	Local("missionpanel", CreateMissionPanel())
+	Local("cond", "[Exposed_Front,Exposed_Hip,!Exposed_All]")
+	Local("subtitles", CreateText())
+	Local("lastzone", null)
+	Local("resetthread", CreateListener("reset"))
+	thread.Goto("cp1")
+	subtitles.SetSize(50)
+	subtitles.SetAnchor(0.5, 0.4)
+	subtitles.SetFrontLayer(true)
+	reset:
+		if _stagechanged & _state.Position.stage == "Apart"
+			thread.Goto("cp1")
+	cp1:
+		area = CreateArea(type="sphere", stage="Residence", x=(-26.6), y=(-0.1), z=(-120), r=1.6, compass=false)
+		zone = CreateZone(area)
+		zone.SetVisible(true)
+		missionpanel.SetVisible(true)
+		missionpanel.SetGaugeVisible(true)
+		missionpanel.SetText("Flash your front and back")
+		condition = CreateCondition(cond)
+		listener = CreateListenerLocal("generic_listener", zone=zone, panel=missionpanel, condition=condition, nextcheckpoint="cp1b", maxduration=5, duration=0)
+	cp1b:
+		ShowBlackscreen(fadein=0.2, duration=1.1, fadeout=0.2)
+		subtitles.Clear()
+		subtitles.Add(text="Click", delay=0.5, fadein=0, fadeout=0.1, duration=0.75)
+		listener = CreateListener("wait_listener", duration=0.5, thread=thread, nextcheckpoint="cp2", zone=lastzone, elapsed=0)
+	cp2:
+		DropItem(itemtype="Coat", stage="Residence", x=(-26.6), y=(-0.1), z=(-120))
+		LockHandcuffs(handcuffstype="KeyHandcuff")
+		PlaySoundEffect("Unlock")
+		r = RandomInt(2)
+		if r == 0
+			position = CreateList(stage="Residence", x=(-26.6), y=(-0.1), z=(-110))
+		else
+			position = CreateList(stage="Residence", x=(-18.21), y=(-0.09), z=(-123.92))
+		area = CreateArea(type="sphere", stage=position.stage, x=position.x, y=position.y, z=position.z, r=1.2)
+		zone = CreateZone(area)
+		zone.SetVisible(true)
+		listener = CreateListenerLocal("generic_travellistener", nextcheckpoint="cp3", nextparameters=position, violated=false)
+	cp3:
+		missionpanel.SetGaugeVisible(false)
+		missionpanel.SetVisible(false)
+		subtitles.Clear()
+		lastzone = null

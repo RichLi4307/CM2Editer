@@ -1820,6 +1820,16 @@ fn messenger_chat_entries() -> Vec<ApiEntry> {
             "清空当前聊天窗口的历史消息",
         ),
         obj_method(
+            "messenger_set_buttons_clear",
+            "MessengerChat",
+            "SetButtons",
+            "ui.messenger",
+            vec![],
+            vec![],
+            true,
+            "无参调用清空聊天窗口底部的所有回复按钮",
+        ),
+        obj_method(
             "messenger_set_buttons",
             "MessengerChat",
             "SetButtons",

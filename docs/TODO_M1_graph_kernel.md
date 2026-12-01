@@ -132,11 +132,11 @@
   - `If` 依次发射 `then_body` / `elseifs` / `else_body`，随后顺序跟进 `out_next`；`Goto` 发射 `{thread_expr}.Goto(...)` 后继续跟进 `out_flow`；
   - `ParamValue::Expr` 包装为 `CodeExpr::RawExpr`，`RawCode` 包装为 `CodeStmt::RawLines`，`StateQuery` 降级为 `_state.*` 原生表达式。
 
-### M1.6 v3.0 序列化、工程管理与黄金快照测试
+### M1.6 v3.0 序列化、工程管理与黄金快照测试 ✅
 
-- `src/serializer/json.rs`：实现 `GraphDocument`（`version: "3.0"`）序列化/反序列化，拒绝旧版格式时给出清晰版本错误提示。
-- `src/project.rs`：适配 v3.0 `MissionModule`，允许加载无 `meta.json` 的外部 CM2 工程，并汇总跨 `.code` 文件标签/函数符号表供验证器使用。
-- **黄金快照集成测试**：在 `tests/` 编写 3 组端到端黄金测试（对照官方 `Test/testmission.code`、`MessengerExample/main.code` 及多面板 HUD 状态机），验证 v3 模型编译输出的 `.code` 在缩进、作用域嵌套、位置/命名参数、状态判断、Listener 与注释上 100% 合法。
+- [x] `src/serializer/v3.rs`（导出至 `src/serializer/mod.rs`）：实现 `GraphDocumentV3`（`version: "3.0"`）与 `ViewportV3` 序列化/反序列化，严守 `serializer` 不依赖 `api` 边界，拒绝 `1.0` / `2.0` / 缺失 `version` 等旧版格式并返回 `FlowError::VersionMismatch`。
+- [x] `src/project_v3.rs`（导出至 `src/lib.rs`）：实现 `ProjectV3` 与 `CodeModuleFile`，支持可选 `meta.json`（兼容无 `meta.json` 的外部 CM2 工程并保留 `code_text_dirty` 原文）、多 `.code` 文件管理、跨文件 `ProjectSymbolTable` 汇总校验与纯净导出（排除 `.cm2editor/`）。
+- [x] **黄金快照集成测试（`tests/v3_golden_snapshots.rs` + `tests/fixtures/v3_golden/`）**：编写 4 组落盘成对夹具（`snapshot1_test_mission/{common,main}.{v3.json,golden.code}`、`snapshot2_messenger/main.{v3.json,golden.code}`、`snapshot3_hud_state/main.{v3.json,golden.code}`）与 5 组端到端集成测试，全部走完整管线（`读取 JSON v3.0 -> 反序列化 -> 工程级校验 -> 编译 .code -> 精确比对 .golden.code + JSON 无损往返`），覆盖双文件无 `meta.json` `Test` 模组、`MessengerExample`（含 `SetButtons(CreateList(...))` / 无参 `SetButtons()` / `CreateGallery` 回调 `return` / `Goto` 后 `out_flow` 清理）与多面板 HUD + `Global` 顶层 init + 顶层 `EventListener` + 4 种 `StateQuery` + 3 行 `RawCode`，并合并清零 **P2-1**（`Thread` 内置方法必填检查）、**P2-2**（`StatePath` 下标路径 `NPCs[0].SeesPlayer`）、**P2-3**（`MessengerChat.SetButtons()` 无参清空重载）。
 
 ---
 
@@ -146,9 +146,9 @@
 |---|---|---|
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
 | **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法（含 P0/P1/P2 红队修复），11 项新增单测 + 全仓 228 lib + 9 integration 全部通过 |
-| **Step 3** | M1.4 | ✅ 已完成（含两轮红队审计 P0/P1 清零） — `MissionModule` / `NodeKind`（支持动态 `Goto` 与真实 `PortSpec.required`） / Tagged `ParamValue` / 结构化 `GraphValidator`（嵌套 `Ref`、悬空 Listener、树形控制流、支配检查与跨文件标签+句柄排重） / `ProjectSymbolTable` 完成（`src/graph/v3/`），18 项单测 |
-| **Step 4** | M1.5 | ✅ 已完成（含两轮红队审计 P0/P1 清零） — `lower_module_to_ast` / `compile_module` / `compile_module_with_symbols` 编译器核心完成（`src/code_gen/lower.rs`：`Local("thread", _this)` 作用域隔离、分支隔离 `bound_outputs`、动态 `Goto` 与非全分支必跳时前置默认首跳），12 项单测 + 全仓 258 lib + 9 integration 全部通过、`cargo clippy --lib` 0 warnings |
-| **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |
+| **Step 3** | M1.4 | ✅ 已完成（含两轮红队审计 P0/P1 + P2-1/P2-2 清零） — `MissionModule` / `NodeKind` / Tagged `ParamValue` / 结构化 `GraphValidator` / `ProjectSymbolTable` 完成（`src/graph/v3/`），19 项单测 |
+| **Step 4** | M1.5 | ✅ 已完成（含两轮红队审计 P0/P1 清零） — `lower_module_to_ast` / `compile_module` / `compile_module_with_symbols` 编译器核心完成（`src/code_gen/lower.rs`），12 项单测 |
+| **Step 5** | M1.6 | ✅ 已完成 — JSON v3.0 往返（`src/serializer/v3.rs`）、`ProjectV3` 工程管理（`src/project_v3.rs`）、`tests/fixtures/v3_golden/` 4 组成对黄金夹具与 5 组端到端管线测试（`tests/v3_golden_snapshots.rs`），并清零 **P2-1 / P2-2 / P2-3**；全仓 **264 lib + 14 integration** 全部通过、`cargo clippy` 0 warnings |
 
 ---
 
