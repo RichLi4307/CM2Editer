@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1 Step 3：v3 图抽象模型与验证器）
+
+- **增量隔离 v3 图内核（`src/graph/v3/`）**：新增 `value.rs`、`edge.rs`、`node.rs`、`module.rs`、`validation.rs` 与 `mod.rs` 并导出至 `src/graph/mod.rs`，不触碰旧 `src/graph/`、旧 `generator.rs` 与旧 UI，确保全仓编译持续绿灯。
+- **IPC 友好的核心类型与极简原语（`value.rs` / `edge.rs` / `node.rs`）**：
+  - `ParamValue` 采用显式 Tagged Enum（`#[serde(tag = "kind", content = "value")]`）区分 `Null`/`Ref`/`Expr`/`Literal(ApiDefaultValue)`/`List`/`Map`；
+  - `PortType::is_compatible` 落实 `List` 与 `Vector`/`Quaternion`/`Color` 双向兼容；
+  - 冻结 `NodeKind` 膨胀为 19 个核心原语（`If` 含 `out_next`、`While`、`For`、`Break`、`Return`、`Goto` 保留 `out_flow`、`SetVar`、`GlobalVar`、`LocalVar`、`ApiCall`/`MethodCall` 动态驱动、`SpawnThread`/`SpawnListener`、`RawCode`、`StateQuery`、`LiteralOrExpr`、`Macro`、`Comment`/`Group`），节点参数采用 `BTreeMap` 保证序列化确定性。
+- **模块容器与全新 `GraphValidator`（`module.rs` / `validation.rs`）**：
+  - 定义 `MissionModule`（`init`、`MissionFlow` 含 `shared_vars`/`init_body`/`local_listeners`/`phases`、`FunctionBlock`、`ListenerBlock`）与 `BlockGraph`；
+  - `BlockGraph::entry_node_id` 覆盖所有含任意 `Flow` 端口的非辅助节点（支持单 `Return`/`Break`/`Goto`）；
+  - 实现 `is_valid_code_ident`（拦截非法字符与 11 个 `.code` 保留字）、真实词法作用域标签唯一性检查（允许跨 `MissionFlow` 同名子阶段）、`EventListener*` 必填 `event_name` 校验、双向 Kahn 环检测（Flow/Data 子图）及多文件 `ProjectSymbolTable`；
+  - 新增 9 项 v3 图内核与验证器单元测试；`cargo test` 全套件（237 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 修复（v3 M1 Step 2 `ApiCatalog` 红队审计 P0/P1/P2 修复）
 
 - **P0-1 反序列化索引不变量（`src/api/catalog/types.rs`）**：通过 `#[serde(from = "ApiCatalogWire")]` 让 `ApiCatalog` 反序列化时自动调用 `Self::from_entries` 重建 `index_by_id`，确保 `serde_json::from_str::<ApiCatalog>` 无需额外调用 `rebuild_index()` 即可直接 `get(id)`；并在 `ApiEntry::params` 文档注释中锁定顺序发射契约。

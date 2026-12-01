@@ -12,7 +12,7 @@
 - v0.3.0-alpha 已发布，当前进入 **v0.4.0** 开发。
 - P3.4 UI 设计规范落地：**阶段 A（令牌化）、B（TokenButton/TokenComboBox）、C（i18n 守卫）**已完成；吸附式窗口方案已移出 P3.4，作为 v0.4.0 分支/RFC 试点。
 - P3.1 手动冒烟测试：因当前 UX 仍在重构中，暂不继续执行，待 B/C/D 阶段完成后再复测。
-- 自动化测试：`cargo test --lib` **228 项通过**；`cargo test` 完整套件（228 lib + 9 integration）全部通过。
+- 自动化测试：`cargo test --lib` **237 项通过**；`cargo test` 完整套件（237 lib + 9 integration）全部通过。
 - `cargo clippy --lib` **0 warnings**。
 
 ---
@@ -52,7 +52,7 @@
   9. [ ] 同步更新 `docs/analysis_mission_panel_workflows.md`：标记已修复项。
   10. [ ] `cargo test` 全绿后提交。
 - [ ] **v3 推倒重来三阶段重构路线（不适配 v2.0，M1 已启动）**：经确定放弃适配基于过时理解设计的 v2.0 结构，整套图内核、API 契约与编译器推倒重写（保留 `assets/`、`theme`、领域选择器与 `formatter`），拆分为以下三份分阶段 TODO：
-  1. [ ] **M1 — 图内核 + 声明式 API + `.code` AST 编译器**（[详细工程计划](TODO_M1_graph_kernel.md)）：纯后端先行（零 UI 耦合），构建 `.code` AST 与权威发射器（**Step 1 / M1.1–M1.2 ✅ 已完成**）、单一声明式 `ApiCatalog`（**Step 2 / M1.3 ✅ 已完成**）、v3 `MissionModule`（`init` / `MissionFlow` / `Function` / `Listener` + ~15 精简原语 `NodeKind` + `If.out_next` + `ParamValue::Expr` & `RawCode` 双逃生舱）、JSON v3.0 序列化、跨文件符号表与黄金快照测试（分 5 步实施）。
+  1. [ ] **M1 — 图内核 + 声明式 API + `.code` AST 编译器**（[详细工程计划](TODO_M1_graph_kernel.md)）：纯后端先行（零 UI 耦合），构建 `.code` AST 与权威发射器（**Step 1 / M1.1–M1.2 ✅ 已完成**）、单一声明式 `ApiCatalog`（**Step 2 / M1.3 ✅ 已完成**）、v3 `MissionModule`（`init` / `MissionFlow` / `Function` / `Listener` + ~15 精简原语 `NodeKind` + `If.out_next` + `ParamValue::Expr` & `RawCode` 双逃生舱，**Step 3 / M1.4 ✅ 已完成**）、JSON v3.0 序列化、跨文件符号表与黄金快照测试（分 5 步实施）。
   2. [ ] **M2 — Tauri v2 + React Flow 前端重建与任务工作流**（[阶段框架 TODO](TODO_M2_api_and_compiler.md)）：采用 **Tauri v2 + React/TS + Tailwind CSS + `@xyflow/react` + CodeMirror 6** 重建现代化桌面前端，围绕 M1 `MissionModule` 与 `ApiCatalog` 提供阶段流视图、数据驱动节点库、三态属性面板（常量 / Data / `Expr`）、CodeMirror 高亮预览与复用 `assets/` 领域选择器。
   3. [ ] **M3 — 高层任务宏积木 + AST 降级编译**（[阶段框架 TODO](TODO_M3_macro_lowering.md)）：基于 `NodeKind::Macro` 与 `CodeAst` 管线实现等待/持续达标进度条/聊天按钮等任务宏自动降级展开，并在 CodeMirror 6 中增强 `Expr` / `RawCode` 智能补全。
 
@@ -62,7 +62,7 @@
 
 ### 自动化测试
 
-- **库单元测试**：`cargo test --lib` **228 项全部通过**。新增核心覆盖包括：
+- **库单元测试**：`cargo test --lib` **237 项全部通过**。新增核心覆盖包括：
   - 图序列化/反序列化、项目生命周期（新建/保存/打开/导出/重命名/删除）。
   - 画布、节点渲染、交互、DataFlow 边命中。
   - 节点库搜索、收藏、场景分类覆盖。
@@ -120,6 +120,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-01 | M1.4 | 实施 v3 架构 **M1 Step 3**：新增增量隔离图内核 `src/graph/v3/{mod,value,edge,node,module,validation}.rs` 并导出至 `src/graph/mod.rs`（保留旧图与旧 UI 编译）；实现 Tagged `ParamValue`、`PortType`（含 `List` ↔ `Vector`/`Quaternion`/`Color` 兼容）、19 个精简 `NodeKind` 原语（`If` 显式 `out_next`、`Goto` 保留 `out_flow`、`ApiCall`/`MethodCall` 动态驱动、`StateQuery`、`RawCode` 等）、`MissionModule`/`MissionFlow`/`PhaseBlock`/`FunctionBlock`/`ListenerBlock`/`BlockGraph`（修复 `entry_node_id` 覆盖单 `Return`/`Break`/`Goto`）、`is_valid_code_ident`、词法作用域校验、双向 Kahn 环检测与 `ProjectSymbolTable`；`cargo test`（237 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | 修复 | 完成 M1.3 `ApiCatalog` 红队审计全部 P0/P1/P2 修复：`types.rs` 改用 `#[serde(from = "ApiCatalogWire")]` 反序列化自动重建 `index_by_id` 并写明 `params` 顺序发射契约；`enums.rs` 补齐 `TEXT_ALIGNMENTS`/`CHAT_ORIENTATIONS`/`NPC_AVATAR_TYPES`/`NPC_ACTIONS` 4 个枚举表及 `enum_values` 查表函数；`global.rs`/`game.rs`/`objects.rs` 补齐全部 `List` 输出的 `object_type: "List"` 闭环、6 个并发原语匿名位置参数、`CallFunction`/`CallMethod` 引用重载、`CreateZone` 与 5 个装备/服装 `List` 重载、`CreateArea.compass` 与 `GetAllSnapshots` 默认值、`Position` 类型统一为 `List`；`mod.rs` 收窄内部模块可见性并新增 4 项闭环/不变量守卫测试；`cargo test`（228 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | M1.3 | 实施 v3 架构 **M1 Step 2**：新增单一声明式官方 API 目录 `src/api/catalog/{mod,types,global,game,objects}.rs` 并导出至 `src/api/mod.rs`；定义强类型 `ApiDefaultValue`、`ApiParamType`、`ArgStyle`、`ApiEntryKind`、`ApiParamSpec`、`ApiPortSpec`（含 `object_type`）与 `ApiCatalog`；对齐 `docs/documentation.html` 完整收录 9 个 `GlobalState`、全部通用/游戏/图形/音频/数学/向量/字符串/文件函数，以及 `Common` + 18 类官方对象构造函数与方法，彻底剔除 `.Destroy()` 与捏造方法并修复全部已知签名错配；`cargo test`（224 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |
 | 2026-12-01 | 修复 | 完成 M1.1–M1.2 红队审计修复：`ast.rs` 新增 `CodeStmt::BlankLine` 与 `CodeLValue::Raw(String)`；`emitter.rs` 修复 `Mul`/`Add` 右侧同级不同运算符与字符串拼接括号保护、`RawExpr` 优先级隔离、`Unary(Not\|Plus)` 与 `**` 交互及连续一元嵌套括号、`escape_string` 仅输出官方证实的 `\"`/`\\`/`\n`（剥离 `\r`、`\t` 转空格）、`RawLines` 空白行归一化，并将 `testmission` 校验升级为完整快照 `assert_eq!` 与新增 4 组 P1/P2 回归单测；`cargo test`（217 lib + 9 integration）通过、`cargo clippy --lib` 0 warnings | 已完成 |

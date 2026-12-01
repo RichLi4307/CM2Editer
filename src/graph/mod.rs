@@ -4,6 +4,7 @@ pub mod edge;
 pub mod graph;
 pub mod node;
 pub mod types;
+pub mod v3;
 pub mod validation;
 
 pub use container::{ContainerGraph, LabelContainer, ListenerContainer, ThreadContainer};

@@ -1,6 +1,6 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器
 
-> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1–2（M1.1–M1.3）已完成**，Step 3–5 待实施）  
+> **阶段定位**：M1 / 三阶段推倒重来第一阶段（前置：`e1f0dd0` 文档语义纠偏已完成；**Step 1–3（M1.1–M1.4）已完成**，Step 4–5 待实施）  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**。彻底废弃旧 `ContainerGraph`、`188` 变体硬编码 `NodeType`、双轨手写 `definitions.rs` + `method_registry.rs` 与字符串拼接式 `generator.rs`，直接启用 **`version: "3.0"`**。
 
 ---
@@ -96,29 +96,30 @@
    - **彻底清除** `.Destroy()` 与 25+ 个捏造/错名方法；
    - **修复全部已知签名错配**：~80+ 个 B 类函数改标 `Positional`；`CreateMessengerChat`（`Title` 位置 + `icontext`/`icontextcolor`/`iconcolor`/`iconfilename` 全小写）；`DropItem` / `PlaySoundEffect` / `CreateInteractArea`（`x/y/z`）；`List.Insert`/`Remove`（命名 `index`/`count`）；`NPC.Warp`/`AddWaypoint`/读写属性方法；`_settings`/`GetMods` 输出标为 `ApiParamType::List`（`object_type: "List"`）；`GetImageReference` 纠正为 `String`；`CreateEventListener*` 描述修正 `_eventdata`/`_eventname`；`ADULT_TOYS` 11 项含 `PistonFuta`。
 
-### M1.4 v3 图抽象模型与验证器（`src/graph/` 推倒重写）
+### M1.4 v3 图抽象模型与验证器（`src/graph/v3/`）✅
 
-1. **模块级结构 `MissionModule`（对应单个 `.code` 文件）**：
+1. [x] **模块级结构 `MissionModule`（对应单个 `.code` 文件）**：
    - `pub init: BlockGraph`：模块顶层初始化流（无标签头、0 缩进，可放 `Global(...)`、共享 `CreateArea`/数据表、`CreateThread` 启动等）；
    - `pub flows: Vec<MissionFlow>`：**一等公民任务状态机**：
-     - 字段：`id`、`name`、`var_name`、`auto_start: bool`、`shared_vars: Vec<SharedVarDecl>`（任务级变量/对象初始化，生成在主标签顶层，跨阶段 `Goto` 持久存活）、`phases: Vec<PhaseBlock>`（阶段块，编译为缩进嵌套在 `MissionFlow` 主标签下的子标签，切换 `Goto` 时自动清理上一阶段局部变量/区域/监听器）；
+     - 字段：`id`、`name`、`var_name`、`auto_start: bool`、`shared_vars: Vec<SharedVarDecl>`（任务级变量/对象初始化，生成在主标签顶层，跨阶段 `Goto` 持久存活）、`init_body: BlockGraph`、`local_listeners: Vec<ListenerBlock>`、`phases: Vec<PhaseBlock>`（阶段块，编译为缩进嵌套在 `MissionFlow` 主标签下的子标签，支持可选 `local_listeners`，切换 `Goto` 时自动清理上一阶段局部变量/区域/监听器）；
    - `pub functions: Vec<FunctionBlock>`：独立可复用函数 / 通用回调标签（含命名参数提示 `params: Vec<String>`，可被 `CallFunction`、`CreateThread` 或跨文件复用 `CreateListener` 引用；**不自动生成 `CreateThread`，也不生成 `thread = _this`**）；
    - `pub listeners: Vec<ListenerBlock>`：独立监听器 / 事件监听器（`kind`: `Listener` | `LocalListener` | `EventListener` | `EventListenerLocal`，含 `event_name: Option<String>`、`auto_spawn: bool`、`var_name: Option<String>`）。
-2. **极简 `NodeKind`（冻结底层节点膨胀，约 15 个核心原语）**：
+2. [x] **极简 `NodeKind`（冻结底层节点膨胀，19 个精简原语）**：
    - **控制流（6）**：`If`（带 `out_true`、`elseif_*`、`out_false` 与**显式 `out_next`**，彻底无需后支配树）、`While`、`For`、`Break`、`Return`、`Goto`（保留 `out_flow`，体现 `.code` 非终结语义）；
    - **变量（3）**：`SetVar`（支持 `=`/`+=`/`-=`/`*=`/`/=` 及成员/下标左值）、`GlobalVar`（`Global("k", v)`）、`LocalVar`（`Local("k", v)`）；
    - **声明式调用（2）**：`ApiCall { api_id: String }`、`MethodCall { object_type: Option<String>, method: String }`（端口与参数均由 `ApiCatalog` 动态驱动）；
    - **并发与对象（2）**：`SpawnThread`、`SpawnListener`（支持静态引用或动态表达式目标，可在 `If` 分支内条件创建并输出句柄用于赋值/返回/置 `null`）；
-   - **逃生舱与查询（3）**：`RawCode`（多行原生 `.code` 块）、`StateQuery`（状态/装备/服装查询语法糖，正确生成 `_state.Cosplay["id"] == true`、`_state.AdultToys.X == true`、`_state.Handcuffs.State`）、`LiteralOrExpr`（辅助构造）；
+   - **逃生舱与查询（3）**：`RawCode`（多行原生 `.code` 块）、`StateQuery`（状态/装备/服装/手铐查询语法糖，明确区分 `StatePath` / `CheckCosplay(Wearing|Owned)` / `CheckAdultToy` / `CheckHandcuffs`）、`LiteralOrExpr`（辅助构造）；
    - **扩展与辅助（3）**：`Macro { macro_id: String }`（M3 预留）、`Comment`、`Group`。
-3. **统一 `ParamValue`**：
-   - `Ref { node, port }`（Data 连线引用）| `Expr { expr }`（**内联 `.code` 表达式逃生舱**）| `Null` | `Literal(serde_json::Value)`。
-4. **全新 `GraphValidator`**：
+3. [x] **统一 Tagged `ParamValue`**：
+   - `#[serde(tag = "kind", content = "value")]`：`Null` | `Ref { node, port }`（Data 连线引用）| `Expr(String)`（**内联 `.code` 表达式逃生舱**）| `Literal(ApiDefaultValue)` | `List` | `Map`。
+4. [x] **全新 `GraphValidator`（`src/graph/v3/validation.rs`）**：
    - 修复入口节点 `entry_node_id()`：允许所有带任意 `Flow` 端口（入或出）的非辅助节点作为入口（覆盖单 `Return` / `Break` / `Goto`）；
-   - 强制 `.code` 合法标识符校验 `is_valid_code_ident`（含保留字拦截）；
+   - 强制 `.code` 合法标识符校验 `is_valid_code_ident`（`^[A-Za-z_][A-Za-z0-9_]*$`，排除 11 个保留字/常量）；
    - 按真实词法作用域校验标签名唯一性（顶层/函数/主线程入口全局唯一；不同 `MissionFlow` 内部允许同名子阶段，如 `MessengerExample` 的多处 `waitforbutton`）；
-   - 结构化无环校验（含无 `out_flow` 终止节点统计）与 `EventListener*` 的 `event_name` 非空校验；
-   - 提供工程级多文件符号表校验入口，支持跨 `.code` 文件引用校验。
+   - 结构化双向 Kahn 环检测（分别覆盖 Flow 与 Data 子图及无 `out_flow` 终止节点）与 `EventListener*` 的 `event_name` 非空校验；
+   - 吸收 M1.3 红队复检备忘：端口类型兼容规则允许 `List` ↔ `Vector`/`Quaternion`/`Color` 双向互通；
+   - 提供 `ProjectSymbolTable` 与 `validate_project` 多文件符号表校验入口，支持跨 `.code` 文件引用校验与重名拦截。
 
 ### M1.5 编译器核心（`MissionModule` → `CodeAst` → `.code`）
 
@@ -145,7 +146,7 @@
 |---|---|---|
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
 | **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法（含 P0/P1/P2 红队修复），11 项新增单测 + 全仓 228 lib + 9 integration 全部通过 |
-| **Step 3** | M1.4 | `MissionModule` / `NodeKind` / `ParamValue::Expr` / `GraphValidator` 完成，单测覆盖入口/标识符/作用域/环校验 |
+| **Step 3** | M1.4 | ✅ 已完成 — `MissionModule` / `NodeKind` / Tagged `ParamValue` / `GraphValidator` / `ProjectSymbolTable` 完成（`src/graph/v3/`），9 项新增单测 + 全仓 237 lib + 9 integration 全部通过 |
 | **Step 4** | M1.5 | `lower_module_to_ast` 编译器核心完成，覆盖控制流/逃生舱/声明式调用/嵌套阶段生成 |
 | **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |
 
