@@ -1,40 +1,36 @@
-# M3 阶段规划（v3 推倒重来）：高层任务宏积木 + AST 降级编译
+# M3 阶段规划（v3 推倒重来）：预包装游戏逻辑模板库 + 智能编辑增强
 
 > **阶段定位**：M3 / 三阶段推倒重来第三阶段（**暂未实施**，仅保留高层工作包框架）  
-> **前置条件**：[M1 v3 内核与 AST 编译器](TODO_M1_graph_kernel.md) 与 [M2 v3 编辑器 UI 重建](TODO_M2_api_and_compiler.md) 全部完成合并  
-> **目标状态**：基于 M1 预留的 `NodeKind::Macro` 与 `CodeAst`，把高频 `.code` 状态机样板封装为开箱即用的任务宏积木，在编译期直接降级（Lower）为 100% 合法的原生 `CodeAst`，实现比手写 `.code` 快 5–10 倍的创作效率。
+> **前置条件**：[M1.7 `LoweringContext` 宏降级接口底座](TODO_M1_graph_kernel.md) 与 [M2.0 积木形态拍板 + M2 前端重建](TODO_M2_api_and_compiler.md) 全部完成  
+> **目标状态**：基于 M1.7 预留的 `NodeKind::Macro`、`LoweringContext`（续接切分与伴生注入）以及 M2.0 确立的积木交互/自定义拆解机制，把高频 `.code` 游戏玩法逻辑预包装为高可读、可自定义、编译产物纯净的预制模板库。
 
 ---
 
 ## 1. 阶段目标
 
-1. 吸收官方 `docs/examples/Test/common.code` 封装 `wait_listener` / `generic_listener` 的实战经验，让非程序员作者无需手搭 `_timediff` 帧累加和状态机样板代码。
-2. 所有宏积木在编译器层统一降级为原生 `CodeAst`，保持输出脚本纯净无外部隐藏依赖。
-3. 强化逃生舱（`ParamValue::Expr` / `RawCode`）与领域选择器的协同编辑体验。
+1. 吸收官方 `docs/examples/Test/common.code`、`MessengerExample`、`失控的代价` 等真实模组的高频设计模式，将繁琐的帧轮询、状态保持与清理样板封装为业务向预制模板。
+2. 所有预制模板严格通过 M1.7 建立的 `LoweringContext → CodeAst` 接口降级为原生 `.code`，并无缝支持 M2.0 确定的用户自定义代码/打散机制。
+3. 基于 M2 引入的 **CodeMirror 6**，为表达式槽、逃生舱与手写 `.code` 混编文件提供领域智能辅助。
 
 ---
 
-## 2. 核心工作包（高层清单）
+## 2. 核心工作包（高层清单，待 M2 完成后细化）
 
-### M3.1 `Macro → CodeAst` 降级管线
-- 在 M1 的 `lower_module_to_ast` 中扩展 `NodeKind::Macro` 展开器。
-- 自动为宏生成的匿名子阶段、匿名 `Listener` 与内部计时/状态变量分配唯一作用域安全标识符，彻底规避 `.code` 作用域向上透写冲突。
+### M3.1 高频游戏逻辑预制模板库（基于 `LoweringContext`）
+- **延时与时序控制模板**：完善探针宏「等待 X 秒」，补齐「每间隔 N 秒触发」「等待事件触发（`EventListener` / `GetEvent`）」；
+- **「区域 / 条件持续达标（含进度条面板）」模板**：对标 `Test/common.code` 的 `generic_listener`，一键配置场景区域、条件对象、持续秒数与 `MissionPanel` 提示，自动降级生成创建、帧累加、进度条刷新、离开重置与达标跳转；
+- **「发送聊天消息并等待按钮分支」模板**：支持动态按钮分支端口，自动降级为 `CreateMessengerChat + Add + SetButtons + Listener + Clicked` 与按钮清理；
+- **「场景切换 / 状态监测触发器」模板**：封装 `_stagechanged` 与高频 `_state.*` 边界触发样板。
 
-### M3.2 高频任务宏积木库
-- **「等待 X 秒」宏**：编译降级为标准 `Listener + _timediff + Goto` 状态跳转；
-- **「等待事件触发」宏**：编译降级为 `CreateEventListener` / `Listener + GetEvent`；
-- **「区域 / 条件持续达标（含进度条面板）」宏**：对标 `Test/common.code` 的 `generic_listener`，配置区域、条件、持续秒数与面板提示后自动生成完整监听、进度条更新与回退重置逻辑；
-- **「发送聊天消息并等待按钮分支」宏**：支持动态增减按钮分支端口，编译降级为 `CreateMessengerChat + Add + SetButtons + Listener + Clicked`；
-- **「场景切换 / 状态触发器」宏**：封装 `_stagechanged` 与高频状态监测样板。
+### M3.2 预制模板与自由代码自定义联动
+- 严格落地 M2.0 拍板确定的自定义策略（如一键将预制模板打散为底层原语积木、或弹出为 `RawCode` 片段供进阶作者自由改写）。
 
-### M3.3 表达式与代码片段智能辅助
-- 基于 M2 引入的 **CodeMirror 6** 编辑器扩展，为 `ParamValue::Expr` 与 `RawCode` 提供 `_state.*` 路径、当前 `MissionFlow` 共享变量与 `ApiCatalog` 函数名的自动补全与轻量语法提示。
+### M3.3 CodeMirror 6 领域智能补全与轻量诊断
+- 为 `ParamValue::Expr`、`RawCode` 与混编手写 `.code` 文件接入 `_state.*` 全路径、当前作用域变量、`ApiCatalog` 函数/对象方法签名自动补全与常见语法误区实时提示。
 
 ---
 
-## 3. 验收门槛
+## 3. 验收门槛（框架级）
 
-- **新手基准任务端到端验证**（*在 Park 场景且暴露状态下持续 5 秒 → 显示进度条面板 → 完成后加 100 RP → 发聊天消息等点击确认*）：
-  - 在 v3 编辑器内所需宏积木 ≤ 5 个；
-  - 编译输出的 `.code` 100% 符合官方原生语法，可直接被游戏加载器执行；
-- `cargo test` 全套件通过，`cargo clippy --lib` 0 warnings。
+- 常见新手任务（区域暴露持续 5 秒 + 进度条 + 加 RP + 聊天按钮确认）可用少量预制模板快速拼装，且允许开发者随时按 M2.0 约定的方式查看并自定义生成代码；
+- 编译输出的 `.code` 100% 符合官方原生语法，全仓 `cargo test` 与前端检查全部通过。

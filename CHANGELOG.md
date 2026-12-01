@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 文档（v3 文档体系清理与 M1.7–M3 规划重编排）
+
+- **归档 12 份已废弃的 v1/v2/egui 文档**：将 `ui_design_spec.md`、`test_checklist.md`、`test_flow_diagram.md`、`tutorial_make_code.md`、`node_types.md`、`node_details.md`、`syntax_coverage.md`、`if_condition_design.md`、`label_management_plan.md`、`label_ownership_rules.md`、`migration_guide.md`、`architecture_evaluation.md` 归档至 `docs/archive/*_20261201_v2archive.md` 并从 `docs/` 移除。
+- **升级核心约束与入口文档**：
+  - `AGENTS.md` 升级至 `v4.0-v3-architecture`：全面切换到 v3 纯后端内核 + Tauri v2/React 前端架构、明确 v3 活跃模块与封存 v2 模块过渡边界、v3 单向依赖、JSON v3.0 契约与 15 条已校准 `.code` 陷阱，清除旧 188 节点与 egui 规则；
+  - `README.md` 同步更新为 v3 推倒重来架构现状、M1/M2/M3 路线与最新文档导航。
+- **重排总 TODO 与分阶段计划（只细化最近阶段，暂不动代码）**：
+  - `docs/TODO.md`：清除过时 v0.3/P3 旧项，对齐 `0230f58` 实测基线，重排为 M1（含 M1.6b/M1.7）→ M2（含 M2.0 标杆调研门禁）→ M3 三阶段总览；
+  - `docs/TODO_M1_graph_kernel.md`：保留 M1.1–M1.6 已完成记录，新增并细化 **M1.6b（关闭 1 P0 + 5 P1 基础阻塞）** 与 **M1.7（`bind_local` + `PhaseBlock.local_functions` + `ParamValue::Var`/结构化表达式槽 + 作用域表与 `Expr` 词法预检 + `LoweringContext`/续接切分/探针宏 + 重建高质量黄金标准 + M2 前置收口）**；
+  - `docs/TODO_M2_api_and_compiler.md` & `docs/TODO_M3_macro_lowering.md`：保持高层框架，并在 M2 新增 **M2.0 行业标杆调研与 4 项未定论积木设计拍板门禁**。
+
 ### 新增（v3 M1 Step 5 / M1.6：JSON v3.0 序列化、ProjectV3 工程管理与端到端黄金快照）
 
 - **JSON v3.0 序列化（`src/serializer/v3.rs`，导出至 `src/serializer/mod.rs`）**：

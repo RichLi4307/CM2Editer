@@ -364,7 +364,7 @@ _state (List)
 
 ### 5.3 `CreateCondition` 模板字符串 vs `.code` 原生表达式
 
-`CreateCondition(Condition[, id = ID])` 使用专用微型 DSL 字符串（`[...]` 表示 AND、`(...)` 表示 OR、`!` 表示 NOT；详细关键词见 [if_condition_design.md](if_condition_design.md)）：
+`CreateCondition(Condition[, id = ID])` 使用专用微型 DSL 字符串（`[...]` 表示 AND、`(...)` 表示 OR、`!` 表示 NOT；详细关键词见 `docs/kb/documentation_part_006.md` Mod Constants 节及 [归档设计参考](archive/if_condition_design_20261201_v2archive.md)）：
 
 ```code
 cond = CreateCondition("[Exposed_Front, !Crouching, IsDayTime]")

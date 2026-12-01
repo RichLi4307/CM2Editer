@@ -1,50 +1,55 @@
-# M2 阶段规划（v3 推倒重来）：Tauri v2 + React Flow 前端重建与任务工作流
+# M2 阶段规划（v3 推倒重来）：标杆调研 + Tauri v2 / React Flow 前端重建
 
-> **阶段定位**：M2 / 三阶段推倒重来第二阶段（**暂未实施**，仅保留高层工作包框架）  
-> **前置条件**：[M1 图内核 + 声明式 API + `.code` AST 编译器](TODO_M1_graph_kernel.md) 全部完成验收  
-> **前端技术选型**：**Tauri v2（Rust 后端）+ React / TypeScript + Vite + pnpm + Tailwind CSS + React Flow（`@xyflow/react`）+ CodeMirror 6**（Windows 端复用系统 WebView2）  
-> **目标状态**：围绕 v3 `MissionModule` 与 `ApiCatalog` 构建现代桌面任务制作器，彻底摆脱即时模式 UI（egui）在复杂画布、多行代码编辑、表单焦点与窗口停靠上的局限。
-
----
-
-## 1. 阶段目标与技术栈职责划分
-
-1. **Rust 后端职责（100% 复用 M1 内核）**：负责 `MissionModule` 状态管理、工程文件读写（JSON v3.0 / `meta.json` / `.code` 导出）、`ApiCatalog` 查询、`GraphValidator::collect_errors` 校验与 `.code` AST 编译，通过 Tauri v2 `#[tauri::command]` IPC 暴露类型安全接口。
-2. **React + TypeScript 前端职责（`frontend/`）**：
-   - 使用 **`@xyflow/react`** 承担顶层阶段流图与阶段内部节点画布（缩放/平移、MiniMap、框选、网格吸附、自定义端口与连线）；
-   - 使用 **CodeMirror 6** 承担 `.code` 语法高亮实时预览以及 `RawCode` / `ParamValue::Expr` 编辑体验；
-   - 复用既有 `assets/` 领域数据（7 个命名空间 JSON、坐标预设、`_state` 树、`CreateCondition` 条件语法与三语 i18n），用 React + Tailwind CSS 重建现代化的悬浮选择器弹窗，告别 `src/ui/` 旧 egui 代码。
+> **阶段定位**：M2 / 三阶段推倒重来第二阶段（**暂未实施**，仅保留高层门禁与框架）  
+> **前置条件**：[M1 图内核、积木/宏中层底座与高质量黄金标准](TODO_M1_graph_kernel.md)（含 M1.6b 与 M1.7）全部验收通过  
+> **前端技术选型**：**Tauri v2（Rust 后端）+ React / TypeScript + Vite + pnpm + Tailwind CSS + React Flow（`@xyflow/react`）+ CodeMirror 6**（Windows 端复用系统 WebView2）
 
 ---
 
-## 2. 核心工作包（高层清单）
+## 1. M2.0 前置门禁：脚本生成类 VPL 标杆调研与 4 项产品拍板（开工前必做）
+
+在正式细化 M2 前端工程计划并写第一行前端代码之前，必须先完成针对“**面向 `.code` 脚本生成的编程积木/节点混合工具**”的行业标杆调研（**不以不生成代码的 ComfyUI 为唯一参照**），并由项目负责人拍板以下 **4 个未定论核心产品问题**：
+
+### 调研标杆参考清单
+1. **Microsoft MakeCode**（积木块 ↔ Python/TypeScript 脚本生成与代码视图切换机制）
+2. **Google Blockly / Scratch**（嵌入式表达式槽、C 形控制流积木、Mutator 动态分支形变）
+3. **Unreal Engine Blueprints**（原生可连线节点、Collapsed Graph / Macro、Math Expression 节点与原生节点混连）
+4. **GDevelop / RPG Maker**（非程序员事件条件表 + 动作积木 + 原生脚本块逃生舱）
+5. **Yarn Spinner / Node-RED**（宏观状态/流程连线 + 局部代码节点）
+
+### 必须拍板的 4 个未决问题
+1. **积木颗粒度（多还是少）**：前端节点库直接暴露多少个底层原语/官方 API 积木，vs 收拢为多少个高频场景化积木？
+2. **积木本身的连接形态（可连线原生节点 vs 封闭参数表单预制菜）**：预制游戏模板积木是像原生节点一样开放端口与任意积木连线，还是主要通过内部填参 / 嵌入 `ParamValue::Var`/`Op` 表达式槽来工作？
+3. **画布上积木生成代码的自定义机制与后果**：当开发者对某个已放置积木生成出的 `.code` 不满意时，如何自定义？自定义后如何与积木同步？需对比裁决三条路线：
+   - **路线 A（单向打散 / Eject）**：支持一键把高层积木“拆解为底层原语积木”或“弹出为 `RawCode` 代码块”自由改写（不可逆回原高层积木，工程成本稳健、零黑盒）；
+   - **路线 B（局部覆写槽）**：保留积木外壳，仅允许对特定生成片段或参数切入自定义表达式/覆写；
+   - **路线 C（局部双向同步）**：允许直接修改单块生成代码并反解析回积木参数（需引入局部 `.code` 解析器，评估成本与可行性）。
+4. **微观阶段内部编辑形态**：宏观层用 React Flow 画 `MissionFlow → PhaseBlock` 阶段流已无悬念；单个 `PhaseBlock` / `FunctionBlock` / `ListenerBlock` 内部，是采用 **「Blockly/MakeCode 式垂直磁吸积木流 + 嵌入式表达式槽」**，还是 **「React Flow 节点连线画布 + 嵌入式表达式槽」**？
+
+> **边界约束**：在 M2.0 调研结论与上述 4 项拍板落地前，**暂不细化 M2.1–M2.4 的具体 UI 工程细节**。
+
+---
+
+## 2. 高层施工框架（待 M2.0 拍板后细化）
 
 ### M2.1 Tauri v2 壳与 Rust IPC 桥接层
 - 初始化 Tauri v2 应用骨架与 `frontend/`（React + TypeScript + Vite + pnpm + Tailwind CSS）。
-- 定义清晰的 Tauri IPC Command 与前端 TypeScript 类型契约：工程新建/打开/保存/导出、`MissionModule` 读写、`ApiCatalog` 元数据加载、`assets/` 命名空间/坐标/翻译加载、`GraphValidator` 诊断与实时 `.code` 生成。
+- 将 M1 的 `ProjectV3`、`MissionModule`、`ApiCatalog`、`GraphValidator` 诊断、`compile_module_with_symbols` 及 `assets/` 领域数据封装为类型安全的 `#[tauri::command]` IPC 接口（后端错误使用可序列化的 `FlowError`）。
 
-### M2.2 React Flow 顶层阶段流视图（Phase Graph）+ 阶段内部节点画布
-- 左侧工程树管理 `Init`、各 `MissionFlow` 及其 `Phases`、`Functions`、`Listeners` 与工程文件切换。
-- 主工作区基于 `@xyflow/react` 实现：
-  - **顶层阶段流视图**：直观展示 `MissionFlow` 内各 `PhaseBlock` 的 `Goto` 流转与任务级共享变量/对象；
-  - **内部流图画布**：编辑单阶段/函数/监听器的结构化节点流（含 `If.out_next`、动态分支、`SpawnThread`/`SpawnListener`、`RawCode` 等），配套前端撤销/重做命令栈。
+### M2.2 宏观阶段流图 + 微观块内编辑器
+- 左侧工程树管理 `Init`、`MissionFlow` / `Phases`、`Functions`、`Listeners` 与多 `.code` 文件切换（兼容外部手写 `.code` 保护机制）。
+- 主工作区基于 `@xyflow/react` 呈现宏观任务阶段流；微观块内编辑器按 M2.0 最终拍板形态落地，配套前端撤销/重做命令栈。
 
-### M2.3 数据驱动节点库、三态属性面板与领域选择器
-- 节点库分类、模糊搜索、最近使用与收藏列表直接由 M1 `ApiCatalog` 动态生成，不再硬编码 188 个节点面板。
-- 属性面板参数编辑器统一支持 **「常量 / Data 连线 / 内联表达式 `Expr`」** 三态切换：
-  - 常量模式自动挂接重建后的现代化领域弹窗（服装/玩具/外观命名空间选择器、场景坐标选择器、`_state` 路径探针、`CreateCondition` 组合表达式构造器与枚举下拉）；
-  - `Expr` 模式内嵌单行表达式编辑；`RawCode` 节点内嵌 CodeMirror 6 多行代码区。
+### M2.3 数据驱动积木库、三态属性面板与领域选择器
+- 积木库分类、搜索、收藏与参数槽位完全由 M1 `ApiCatalog` 驱动。
+- 参数槽位支持 **常量 / 变量点选 (`Var`) & 结构化运算槽 (`Op`) / 上游输出 (`Ref`) / 原生表达式 (`Expr`)**；常量模式挂载由 `assets/` 驱动重建的现代化领域弹窗（服装/玩具命名空间、场景坐标、`_state` 探针、`CreateCondition` 条件构造器）。
 
-### M2.4 CodeMirror 6 集成与底部诊断/预览面板
-- 底部可折叠多标签/分栏面板集成 **CodeMirror 6**：
-  - `.code` 实时预览（自定义 `.code` 词法高亮、行号、只读与快捷复制）；
-  - v3.0 JSON 预览；
-  - `GraphValidator` 批量错误与跨文件引用诊断列表（点击跳转定位到对应容器/节点）。
+### M2.4 CodeMirror 6 集成与实时诊断面板
+- 底部面板集成 **CodeMirror 6**，提供带 `.code` 语法高亮的实时预览、v3.0 JSON 预览与点击定位跳转的校验错误列表；同时服务于 `RawCode` 代码片段与专家表达式编辑。
 
 ---
 
-## 3. 验收门槛
+## 3. 验收门槛（框架级）
 
-- 可全程通过 Tauri v2 桌面端完成多阶段任务的创建、编辑、保存（JSON v3.0）、加载与 `.code` 导出；
-- Rust 后端 `cargo test` & `cargo clippy --lib` 0 warnings；
-- 前端 TypeScript 类型检查（`tsc --noEmit`）与 Vite 生产构建通过，Tauri 桌面打包可正常启动与调用后端命令。
+- 完成 M2.0 调研报告与 4 项设计拍板后再启动细化实施；
+- 最终可通过 Tauri v2 桌面端完整创建、编辑、保存（JSON v3.0）、加载并导出可被 CM2 加载器执行的 `.code` 工程，且兼容外部手写 `.code` 混编工程。
