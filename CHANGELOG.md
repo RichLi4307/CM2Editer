@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1.4 + M1.5 第二轮红队复审剩余 P1 修复）
+
+- **P1-A（`MissionFlow` 条件首跳同帧覆写回归，`src/code_gen/lower.rs`）**：
+  - 将 `init_body_unconditionally_gotos_current_thread` 升级为全分支递归的 `init_body_always_gotos_current_thread`（含 `If`/`elseif`/`else` 全分支必跳判定）；
+  - 当 `init_body` 并非全分支必跳当前线程时，将默认 `thread.Goto("<first_phase>")` 与 `flow.local_listeners` 的 `auto_spawn` 启动语句置于 `init_body` **之前**执行，既确保先定初态并允许 `init_body` 条件/外部跳转在同帧内安全覆写，又防止 `init_body` 提前 `return` 跳过流程级监听器创建。
+- **P1-B（跨文件顶层句柄变量冲突，`src/graph/v3/validation.rs`）**：
+  - 在 `ProjectSymbolTable` 新增 `top_level_handles: HashMap<String, String>`（及 `contains_top_level_handle` / `handle_module_of`），收集工程内所有 `auto_start` 线程与顶层 `auto_spawn` 监听器句柄变量名；
+  - `from_modules`、`validate_project` 与 `validate_module_with_symbols` 统一拦截跨 `.code` 文件的顶层句柄变量撞名（`DUPLICATE_HANDLE_VAR`），避免多文件合并后前序句柄引用计数归零被销毁。
+- **验证**：新增 2 项回归单测（`lower.rs` 全分支 `If` 跳转 + 提前 `return` 保留监听器、`validation.rs` 跨文件句柄冲突），`cargo test`（258 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 修复（v3 M1.4 + M1.5 红队审计 P0/P1/P2 修复）
 
 - **P0 阻断缺陷修复（`src/graph/v3/{node,validation}.rs`、`src/code_gen/lower.rs`）**：

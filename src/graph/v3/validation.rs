@@ -117,15 +117,18 @@ impl ValidationReport {
     }
 }
 
-/// 多 `.code` 文件共享的顶层符号表（同一工程内共享全局标签命名空间）
+/// 多 `.code` 文件共享的顶层符号表（同一工程内共享全局标签与顶层句柄命名空间）
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSymbolTable {
     /// 顶层标签名 -> 定义所在模块 ID
     pub top_level_labels: HashMap<String, String>,
+    /// 顶层自动启动线程/监听器句柄变量名 -> 定义所在模块 ID
+    #[serde(default)]
+    pub top_level_handles: HashMap<String, String>,
 }
 
 impl ProjectSymbolTable {
-    /// 由工程内全部模块汇总构建顶层符号表，并检测跨模块/模块内顶层重名冲突
+    /// 由工程内全部模块汇总构建顶层符号表，并检测跨模块/模块内顶层标签与句柄重名冲突
     pub fn from_modules(modules: &[&MissionModule]) -> (Self, Vec<ValidationIssue>) {
         let mut table = Self::default();
         let mut issues = Vec::new();
@@ -133,12 +136,27 @@ impl ProjectSymbolTable {
         for module in modules {
             for flow in &module.flows {
                 table.insert_top_level(&flow.name, &module.id, &flow.id, &mut issues);
+                if flow.auto_start {
+                    let vn = flow.var_name.trim();
+                    if !vn.is_empty() {
+                        table.insert_top_level_handle(vn, &module.id, &flow.id, &mut issues);
+                    }
+                }
             }
             for func in &module.functions {
                 table.insert_top_level(&func.name, &module.id, &func.id, &mut issues);
             }
             for listener in &module.listeners {
                 table.insert_top_level(&listener.name, &module.id, &listener.id, &mut issues);
+                if listener.auto_spawn
+                    && let Some(vn) = listener
+                        .var_name
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                {
+                    table.insert_top_level_handle(vn, &module.id, &listener.id, &mut issues);
+                }
             }
         }
 
@@ -170,6 +188,31 @@ impl ProjectSymbolTable {
         }
     }
 
+    fn insert_top_level_handle(
+        &mut self,
+        var_name: &str,
+        module_id: &str,
+        block_id: &str,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        if let Some(prev_module) = self.top_level_handles.get(var_name) {
+            issues.push(ValidationIssue {
+                severity: ValidationSeverity::Error,
+                code: "DUPLICATE_HANDLE_VAR".to_string(),
+                message: format!(
+                    "duplicate top-level handle variable `{var_name}` (first defined in module `{prev_module}`, repeated in `{module_id}`)"
+                ),
+                module_id: Some(module_id.to_string()),
+                block_id: Some(block_id.to_string()),
+                node_id: None,
+                edge_id: None,
+            });
+        } else {
+            self.top_level_handles
+                .insert(var_name.to_string(), module_id.to_string());
+        }
+    }
+
     /// 检查给定名称是否为工程中已定义的顶层标签
     pub fn contains_top_level(&self, label: &str) -> bool {
         self.top_level_labels.contains_key(label)
@@ -178,6 +221,16 @@ impl ProjectSymbolTable {
     /// 查询顶层标签所属的模块 ID
     pub fn module_of(&self, label: &str) -> Option<&str> {
         self.top_level_labels.get(label).map(String::as_str)
+    }
+
+    /// 检查给定变量名是否为工程中已占用的顶层自动启动句柄
+    pub fn contains_top_level_handle(&self, var_name: &str) -> bool {
+        self.top_level_handles.contains_key(var_name)
+    }
+
+    /// 查询顶层自动启动句柄所属的模块 ID
+    pub fn handle_module_of(&self, var_name: &str) -> Option<&str> {
+        self.top_level_handles.get(var_name).map(String::as_str)
     }
 }
 
@@ -343,6 +396,36 @@ fn check_top_level_label<'a>(
     }
 }
 
+fn check_top_level_handle<'a>(
+    var_name: &'a str,
+    block_id: &str,
+    module_id: &str,
+    seen: &mut HashSet<&'a str>,
+    ctx: &mut ValidationCtx<'_>,
+) {
+    if !seen.insert(var_name) {
+        ctx.error(
+            "DUPLICATE_HANDLE_VAR",
+            format!("duplicate top-level handle variable `{var_name}` in module `{module_id}`"),
+            Some(block_id),
+            None,
+            None,
+        );
+    } else if let Some(owner) = ctx.symbols.handle_module_of(var_name)
+        && owner != module_id
+    {
+        ctx.error(
+            "DUPLICATE_HANDLE_VAR",
+            format!(
+                "top-level handle variable `{var_name}` in module `{module_id}` conflicts with module `{owner}`"
+            ),
+            Some(block_id),
+            None,
+            None,
+        );
+    }
+}
+
 fn validate_module_contents(
     module: &MissionModule,
     ctx: &mut ValidationCtx<'_>,
@@ -350,54 +433,42 @@ fn validate_module_contents(
 ) {
     if check_local_top_level_dups {
         let mut seen = HashSet::new();
+        let mut seen_top_handles = HashSet::new();
         for flow in &module.flows {
             check_top_level_label(&flow.name, &flow.id, &module.id, &mut seen, ctx);
+            if flow.auto_start {
+                let vn = flow.var_name.trim();
+                if !vn.is_empty() {
+                    check_top_level_handle(
+                        vn,
+                        &flow.id,
+                        &module.id,
+                        &mut seen_top_handles,
+                        ctx,
+                    );
+                }
+            }
         }
         for func in &module.functions {
             check_top_level_label(&func.name, &func.id, &module.id, &mut seen, ctx);
         }
         for listener in &module.listeners {
             check_top_level_label(&listener.name, &listener.id, &module.id, &mut seen, ctx);
-        }
-    }
-
-    let mut seen_top_handles: HashSet<&str> = HashSet::new();
-    for flow in &module.flows {
-        if flow.auto_start {
-            let vn = flow.var_name.trim();
-            if !vn.is_empty() && !seen_top_handles.insert(vn) {
-                ctx.error(
-                    "DUPLICATE_HANDLE_VAR",
-                    format!(
-                        "duplicate top-level handle variable `{vn}` for auto_start flow `{}`",
-                        flow.name
-                    ),
-                    Some(&flow.id),
-                    None,
-                    None,
+            if listener.auto_spawn
+                && let Some(vn) = listener
+                    .var_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            {
+                check_top_level_handle(
+                    vn,
+                    &listener.id,
+                    &module.id,
+                    &mut seen_top_handles,
+                    ctx,
                 );
             }
-        }
-    }
-    for listener in &module.listeners {
-        if listener.auto_spawn
-            && let Some(vn) = listener
-                .var_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            && !seen_top_handles.insert(vn)
-        {
-            ctx.error(
-                "DUPLICATE_HANDLE_VAR",
-                format!(
-                    "duplicate top-level handle variable `{vn}` for auto_spawn listener `{}`",
-                    listener.name
-                ),
-                Some(&listener.id),
-                None,
-                None,
-            );
         }
     }
 
@@ -3504,6 +3575,90 @@ mod tests {
                 .errors()
                 .iter()
                 .any(|i| i.code == "INVALID_LITERAL_TYPE")
+        );
+    }
+
+    #[test]
+    fn test_p1_b_cross_file_top_level_handle_var_collision() {
+        let catalog = ApiCatalog::global();
+
+        let mod_a = MissionModule {
+            id: "mod_a".to_string(),
+            name: "main".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "flow_a".to_string(),
+                name: "quest_a".to_string(),
+                var_name: "thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![],
+            }],
+            functions: vec![],
+            listeners: vec![ListenerBlock {
+                id: "lst_a".to_string(),
+                name: "tick_a".to_string(),
+                kind: SpawnListenerKind::Listener,
+                event_name: None,
+                auto_spawn: true,
+                var_name: Some("tick".to_string()),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+        };
+
+        let mod_b = MissionModule {
+            id: "mod_b".to_string(),
+            name: "side".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "flow_b".to_string(),
+                name: "quest_b".to_string(),
+                var_name: "thread".to_string(), // 与 mod_a 跨文件撞名
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![],
+            }],
+            functions: vec![],
+            listeners: vec![ListenerBlock {
+                id: "lst_b".to_string(),
+                name: "tick_b".to_string(),
+                kind: SpawnListenerKind::Listener,
+                event_name: None,
+                auto_spawn: true,
+                var_name: Some("tick".to_string()), // 与 mod_a 跨文件撞名
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+        };
+
+        let proj_report = GraphValidator::validate_project(&[&mod_a, &mod_b], catalog);
+        assert_eq!(
+            proj_report
+                .errors()
+                .iter()
+                .filter(|i| i.code == "DUPLICATE_HANDLE_VAR")
+                .count(),
+            2
+        );
+
+        let (symbols_a, issues_a) = ProjectSymbolTable::from_modules(&[&mod_a]);
+        assert!(issues_a.is_empty());
+        assert!(symbols_a.contains_top_level_handle("thread"));
+        assert!(symbols_a.contains_top_level_handle("tick"));
+
+        let sym_report = GraphValidator::validate_module_with_symbols(&mod_b, catalog, &symbols_a);
+        assert_eq!(
+            sym_report
+                .errors()
+                .iter()
+                .filter(|i| i.code == "DUPLICATE_HANDLE_VAR")
+                .count(),
+            2
         );
     }
 }

@@ -128,24 +128,29 @@ fn lower_mission_flow(flow: &MissionFlow, catalog: &ApiCatalog) -> Result<LabelD
         )));
     }
 
-    // 主标签初始化流
-    let mut init_stmts = lower_block_graph(&flow.init_body, catalog, "thread")?;
-    body.append(&mut init_stmts);
+    // 主标签级 auto_spawn 监听器置于 init_body 之前，避免 init_body 提前 return 跳过监听器启动
+    for listener in &flow.local_listeners {
+        if listener.auto_spawn {
+            body.push(build_listener_spawn_stmt(listener, true));
+        }
+    }
 
-    // 仅当初始化主干无条件对当前线程发起 Goto 时才跳过自动首阶段跳转
-    let has_explicit_goto = init_body_unconditionally_gotos_current_thread(&flow.init_body, catalog);
-    if !has_explicit_goto && let Some(first_phase) = flow.phases.first() {
+    // 若存在阶段且 init_body 并非全路径必跳当前线程，先设默认首阶段跳转再执行 init_body，
+    // 以便 init_body 中的条件/分支 Goto 在同帧内正确覆写默认目标而非被尾部自动跳转覆盖
+    let always_gotos = init_body_always_gotos_current_thread(&flow.init_body, catalog);
+    if !always_gotos && let Some(first_phase) = flow.phases.first() {
         body.push(CodeStmt::ExprStmt(CodeExpr::ident("thread").method_call(
             "Goto",
             vec![CallArg::pos(CodeExpr::string(&first_phase.name))],
         )));
     }
 
-    // 绑定在状态机主标签作用域内的嵌套监听器
+    // 主标签初始化流
+    let mut init_stmts = lower_block_graph(&flow.init_body, catalog, "thread")?;
+    body.append(&mut init_stmts);
+
+    // 绑定在状态机主标签作用域内的嵌套监听器标签体
     for listener in &flow.local_listeners {
-        if listener.auto_spawn {
-            body.push(build_listener_spawn_stmt(listener, true));
-        }
         let listener_body = lower_block_graph(&listener.body, catalog, "thread")?;
         body.push(CodeStmt::Label(LabelDef::new(&listener.name, listener_body)));
     }
@@ -177,17 +182,28 @@ fn find_next_flow_edge(graph: &BlockGraph, node_id: &str, port_id: &str) -> Opti
         .map(|e| e.to.node.clone())
 }
 
-fn init_body_unconditionally_gotos_current_thread(
-    graph: &BlockGraph,
-    catalog: &ApiCatalog,
-) -> bool {
-    let Some(mut current) = graph.entry_node_id(catalog).map(str::to_string) else {
+fn init_body_always_gotos_current_thread(graph: &BlockGraph, catalog: &ApiCatalog) -> bool {
+    let Some(entry_id) = graph.entry_node_id(catalog) else {
         return false;
     };
-    let mut visited = HashSet::new();
-    while visited.insert(current.clone()) {
-        let Some(node) = graph.get_node(&current) else {
-            break;
+    let visited = HashSet::new();
+    flow_chain_always_gotos_current_thread(entry_id, graph, &visited)
+}
+
+fn flow_chain_always_gotos_current_thread(
+    start_id: &str,
+    graph: &BlockGraph,
+    parent_visited: &HashSet<String>,
+) -> bool {
+    let mut visited = parent_visited.clone();
+    let mut current = Some(start_id.to_string());
+
+    while let Some(node_id) = current {
+        if !visited.insert(node_id.clone()) {
+            return false;
+        }
+        let Some(node) = graph.get_node(&node_id) else {
+            return false;
         };
         match &node.kind {
             NodeKind::Goto { thread_expr, .. } => {
@@ -205,23 +221,32 @@ fn init_body_unconditionally_gotos_current_thread(
                 if is_current_thread {
                     return true;
                 }
-                let Some(next) = find_next_flow_edge(graph, &node.id, "out_flow") else {
-                    break;
-                };
-                current = next;
+                current = find_next_flow_edge(graph, &node.id, "out_flow");
             }
-            NodeKind::Break | NodeKind::Return { .. } => break,
-            NodeKind::If { .. } | NodeKind::While | NodeKind::For { .. } => {
-                let Some(next) = find_next_flow_edge(graph, &node.id, "out_next") else {
-                    break;
-                };
-                current = next;
+            NodeKind::Break | NodeKind::Return { .. } => return false,
+            NodeKind::If { elseif_count } => {
+                let true_branch_ok = find_next_flow_edge(graph, &node.id, "out_true").is_some_and(
+                    |target| flow_chain_always_gotos_current_thread(&target, graph, &visited),
+                );
+                let elseifs_ok = (0..*elseif_count).all(|i| {
+                    find_next_flow_edge(graph, &node.id, &format!("elseif_{i}")).is_some_and(
+                        |target| flow_chain_always_gotos_current_thread(&target, graph, &visited),
+                    )
+                });
+                let false_branch_ok = find_next_flow_edge(graph, &node.id, "out_false")
+                    .is_some_and(|target| {
+                        flow_chain_always_gotos_current_thread(&target, graph, &visited)
+                    });
+                if true_branch_ok && elseifs_ok && false_branch_ok {
+                    return true;
+                }
+                current = find_next_flow_edge(graph, &node.id, "out_next");
+            }
+            NodeKind::While | NodeKind::For { .. } => {
+                current = find_next_flow_edge(graph, &node.id, "out_next");
             }
             _ => {
-                let Some(next) = find_next_flow_edge(graph, &node.id, "out_flow") else {
-                    break;
-                };
-                current = next;
+                current = find_next_flow_edge(graph, &node.id, "out_flow");
             }
         }
     }
@@ -2143,8 +2168,8 @@ testmission = CreateThread(\"testmission\")
 testmission:
 \tLocal(\"thread\", _this)
 \tLocal(\"missionpanel\", CreateMissionPanel())
-\tthread.Goto(\"cp1\")
 \tLocal(\"resetthread\", CreateListener(\"reset\"))
+\tthread.Goto(\"cp1\")
 \treset:
 \t\tif _stagechanged & _state.Position.stage == \"Apart\"
 \t\t\tthread.Goto(\"cp1\")
@@ -2274,19 +2299,19 @@ side_quest = CreateThread(\"side_flow\")
 main_flow:
 \tLocal(\"thread\", _this)
 \tLocal(\"count\", 0)
+\tLocal(\"reset_lst\", CreateListener(\"reset_a\"))
+\tthread.Goto(\"cp1\")
 \tside_quest.Goto(\"s1\")
 \tif skip_first
 \t\tthread.Goto(\"cp2\")
-\tthread.Goto(\"cp1\")
-\tLocal(\"reset_lst\", CreateListener(\"reset_a\"))
 \treset_a:
 \tcp1:
 \tcp2:
 
 side_flow:
 \tLocal(\"thread\", _this)
-\tthread.Goto(\"s1\")
 \tLocal(\"reset_lst\", CreateListener(\"reset_b\"))
+\tthread.Goto(\"s1\")
 \treset_b:
 \ts1:
 ";
@@ -2413,5 +2438,127 @@ messenger_step:
         // 既被验证器拦截，直接降级也因作用域隔离而拒绝跨分支引用
         assert!(compile_module(&module, catalog).is_err());
         assert!(lower_module_to_ast(&module, catalog).is_err());
+    }
+
+    #[test]
+    fn test_mission_flow_full_branch_if_goto_skips_default_and_early_return_keeps_listeners() {
+        let catalog = ApiCatalog::global();
+
+        // Case 1: If 双分支均 Goto 当前线程（无 out_next），不应再发射额外默认 thread.Goto("cp1")
+        let mut full_if_body = BlockGraph::new();
+        let mut n_if = Node::new("n_if", NodeKind::If { elseif_count: 0 });
+        n_if.params
+            .insert("cond".to_string(), ParamValue::expr("skip_first"));
+        let n_goto_t = Node::new(
+            "n_gt",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: Some("cp2".to_string()),
+            },
+        );
+        let n_goto_f = Node::new(
+            "n_gf",
+            NodeKind::Goto {
+                thread_expr: None,
+                target_label: Some("cp1".to_string()),
+            },
+        );
+        for n in [n_if, n_goto_t, n_goto_f] {
+            let _ = full_if_body.add_node(n);
+        }
+        let _ = full_if_body.add_edge(Edge::flow("ef1", "n_if", "out_true", "n_gt", "in_flow"));
+        let _ = full_if_body.add_edge(Edge::flow("ef2", "n_if", "out_false", "n_gf", "in_flow"));
+
+        let mod_full = MissionModule {
+            id: "mod_full".to_string(),
+            name: "full".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "f_full".to_string(),
+                name: "full_flow".to_string(),
+                var_name: "full_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: full_if_body,
+                local_listeners: vec![],
+                phases: vec![
+                    PhaseBlock {
+                        id: "p1".to_string(),
+                        name: "cp1".to_string(),
+                        params: vec![],
+                        body: BlockGraph::new(),
+                        local_listeners: vec![],
+                    },
+                    PhaseBlock {
+                        id: "p2".to_string(),
+                        name: "cp2".to_string(),
+                        params: vec![],
+                        body: BlockGraph::new(),
+                        local_listeners: vec![],
+                    },
+                ],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+        let Ok(code_full) = compile_module(&mod_full, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected_full = "\
+full_thread = CreateThread(\"full_flow\")
+
+full_flow:
+\tLocal(\"thread\", _this)
+\tif skip_first
+\t\tthread.Goto(\"cp2\")
+\telse
+\t\tthread.Goto(\"cp1\")
+\tcp1:
+\tcp2:
+";
+        assert_eq!(code_full, expected_full);
+
+        // Case 2: init_body 含 return 时，flow.local_listeners 的 auto_spawn 仍先于 return 执行
+        let mut ret_body = BlockGraph::new();
+        let _ = ret_body.add_node(Node::new("n_ret", NodeKind::Return { has_value: false }));
+        let mod_ret = MissionModule {
+            id: "mod_ret".to_string(),
+            name: "ret".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "f_ret".to_string(),
+                name: "ret_flow".to_string(),
+                var_name: "ret_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: ret_body,
+                local_listeners: vec![ListenerBlock {
+                    id: "l_early".to_string(),
+                    name: "watch".to_string(),
+                    kind: SpawnListenerKind::Listener,
+                    event_name: None,
+                    auto_spawn: true,
+                    var_name: Some("watch_lst".to_string()),
+                    params: vec![],
+                    body: BlockGraph::new(),
+                }],
+                phases: vec![],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+        let Ok(code_ret) = compile_module(&mod_ret, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected_ret = "\
+ret_thread = CreateThread(\"ret_flow\")
+
+ret_flow:
+\tLocal(\"thread\", _this)
+\tLocal(\"watch_lst\", CreateListener(\"watch\"))
+\treturn
+\twatch:
+";
+        assert_eq!(code_ret, expected_ret);
     }
 }

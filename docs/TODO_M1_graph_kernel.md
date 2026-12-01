@@ -126,7 +126,7 @@
 - [x] 完整编译管线：`GraphValidator::validate_*` → `lower_module_to_ast(&module, &catalog) -> Result<CodeModule>` → `CodeEmitter::emit(&ast) -> String`（导出 `compile_module` 与 `compile_module_with_symbols`）。
 - [x] **关键编译规则**：
   - `init` 块按 0 缩进发射到模块顶部；
-  - `MissionFlow` 发射为顶层 `var_name = CreateThread("flow_name")`（若 `auto_start`）+ 外层 `flow_name:`（写入 `Local("thread", _this)` 与 `Local(...)` 共享变量 + `init_body` + 初始化主干未无条件对当前线程 `Goto` 时自动进入首阶段）+ 嵌套 `local_listeners`（`Local(...)` 隔离句柄）+ 缩进嵌套的各个 `PhaseBlock` 子标签；
+  - `MissionFlow` 发射为顶层 `var_name = CreateThread("flow_name")`（若 `auto_start`）+ 外层 `flow_name:`（写入 `Local("thread", _this)`、`Local(...)` 共享变量与主标签级 `auto_spawn` 监听器 + `init_body` 并非全分支必跳当前线程时先置默认首阶段 `Goto` 再发射 `init_body`，避免同帧覆写条件跳转）+ 嵌套监听器标签体 + 缩进嵌套的各个 `PhaseBlock` 子标签；
   - `functions` 与独立 `listeners` 发射为不带 `thread = _this` 的标签体（避免向上透写污染外层 `thread`）；
   - `ApiCall` / `MethodCall` / `SpawnThread` / `SpawnListener` 全部经由单一声明式发射器严格按 `params` 声明顺序生成 `CallArg::Positional` 与 `CallArg::Named`（支持 `omit_if_default` 省略、可选位置参数不补 `null` 与 `MethodCall` 重载消歧）；
   - `If` 依次发射 `then_body` / `elseifs` / `else_body`，随后顺序跟进 `out_next`；`Goto` 发射 `{thread_expr}.Goto(...)` 后继续跟进 `out_flow`；
@@ -146,8 +146,8 @@
 |---|---|---|
 | **Step 1** | M1.1 + M1.2 | ✅ 已完成 — 打 v2 备份 tag `backup/v2-final-before-v3`；`CodeAst` + `CodeEmitter` 完成，15 项新增单测 + 全仓 213 lib + 9 integration 全部通过 |
 | **Step 2** | M1.3 | ✅ 已完成 — `ApiCatalog` 声明式库完成（`src/api/catalog/`），对齐官方 `docs/documentation.html` 全部核心函数、9 个全局状态与 `Common` + 18 类官方对象方法（含 P0/P1/P2 红队修复），11 项新增单测 + 全仓 228 lib + 9 integration 全部通过 |
-| **Step 3** | M1.4 | ✅ 已完成（含红队审计修复） — `MissionModule` / `NodeKind`（支持动态 `Goto` 与真实 `PortSpec.required`） / Tagged `ParamValue` / 结构化 `GraphValidator`（嵌套 `Ref`、悬空 Listener、树形控制流与支配检查） / `ProjectSymbolTable` 完成（`src/graph/v3/`），17 项单测 |
-| **Step 4** | M1.5 | ✅ 已完成（含红队审计修复） — `lower_module_to_ast` / `compile_module` / `compile_module_with_symbols` 编译器核心完成（`src/code_gen/lower.rs`：`Local("thread", _this)` 作用域隔离、分支隔离 `bound_outputs`、动态 `Goto` 与精确自动首跳），11 项单测 + 全仓 256 lib + 9 integration 全部通过、`cargo clippy --lib` 0 warnings |
+| **Step 3** | M1.4 | ✅ 已完成（含两轮红队审计 P0/P1 清零） — `MissionModule` / `NodeKind`（支持动态 `Goto` 与真实 `PortSpec.required`） / Tagged `ParamValue` / 结构化 `GraphValidator`（嵌套 `Ref`、悬空 Listener、树形控制流、支配检查与跨文件标签+句柄排重） / `ProjectSymbolTable` 完成（`src/graph/v3/`），18 项单测 |
+| **Step 4** | M1.5 | ✅ 已完成（含两轮红队审计 P0/P1 清零） — `lower_module_to_ast` / `compile_module` / `compile_module_with_symbols` 编译器核心完成（`src/code_gen/lower.rs`：`Local("thread", _this)` 作用域隔离、分支隔离 `bound_outputs`、动态 `Goto` 与非全分支必跳时前置默认首跳），12 项单测 + 全仓 258 lib + 9 integration 全部通过、`cargo clippy --lib` 0 warnings |
 | **Step 5** | M1.6 | JSON v3.0 往返、`project.rs` 多文件符号表、真实模组黄金快照测试全绿 |
 
 ---
