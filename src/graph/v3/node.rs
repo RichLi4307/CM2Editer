@@ -1,7 +1,7 @@
 //! v3 图内核极简节点原语（`NodeKind`）与动态端口解析
 
 use super::value::{ParamValue, PortType, Vec2};
-use crate::api::catalog::{ApiCatalog, ApiEntry};
+use crate::api::catalog::{ApiCatalog, ApiEntry, ArgStyle};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -120,8 +120,9 @@ pub enum NodeKind {
         /// 目标线程表达式（缺省时在 `MissionFlow` 内默认为 `thread`，其他块默认为 `_this`）
         #[serde(default)]
         thread_expr: Option<String>,
-        /// 目标标签名称
-        target_label: String,
+        /// 可选静态目标标签名称（为空时通过 `label` 端口/参数动态提供）
+        #[serde(default)]
+        target_label: Option<String>,
     },
     /// 赋值或复合赋值语句（支持变量、成员链、下标左值）
     SetVar {
@@ -347,8 +348,8 @@ impl Node {
             NodeKind::Goto { .. } => vec![
                 PortSpec::flow("in_flow"),
                 PortSpec::object("thread", "Thread", false),
+                PortSpec::data("label", PortType::String, false),
                 PortSpec::data("args", PortType::List, false),
-                PortSpec::data("params", PortType::List, false),
             ],
             NodeKind::SetVar { .. } => vec![
                 PortSpec::flow("in_flow"),
@@ -376,7 +377,6 @@ impl Node {
                 PortSpec::flow("in_flow"),
                 PortSpec::data("label", PortType::String, false),
                 PortSpec::data("args", PortType::List, false),
-                PortSpec::data("params", PortType::List, false),
             ],
             NodeKind::SpawnListener { listener_kind, .. } => {
                 let mut ports = vec![
@@ -387,7 +387,6 @@ impl Node {
                     ports.push(PortSpec::data("event_name", PortType::String, false));
                 }
                 ports.push(PortSpec::data("args", PortType::List, false));
-                ports.push(PortSpec::data("params", PortType::List, false));
                 ports
             }
             NodeKind::StateQuery { .. }
@@ -458,12 +457,10 @@ impl Node {
             ],
             NodeKind::StateQuery { query } => {
                 let out_type = match query {
-                    StateQueryKind::CheckCosplay { .. } | StateQueryKind::CheckAdultToy { .. } => {
-                        PortType::Boolean
-                    }
-                    StateQueryKind::StatePath { .. } | StateQueryKind::CheckHandcuffs { .. } => {
-                        PortType::Any
-                    }
+                    StateQueryKind::CheckCosplay { .. }
+                    | StateQueryKind::CheckAdultToy { .. }
+                    | StateQueryKind::CheckHandcuffs { .. } => PortType::Boolean,
+                    StateQueryKind::StatePath { .. } => PortType::Any,
                 };
                 vec![PortSpec::data("out_value", out_type, false)]
             }
@@ -506,11 +503,14 @@ fn api_entry_input_ports(entry: &ApiEntry) -> Vec<PortSpec> {
         ports.push(PortSpec::flow("in_flow"));
     }
     for param in &entry.params {
+        if param.arg_style == ArgStyle::ExpandedNamedMap {
+            continue;
+        }
         ports.push(PortSpec::typed(
             &param.name,
             PortType::from_api_param_type(param.param_type),
             param.object_type.as_deref(),
-            false,
+            param.required,
         ));
     }
     ports
@@ -548,10 +548,11 @@ fn matching_methods<'a>(
 }
 
 fn target_port_spec(object_type: Option<&str>) -> PortSpec {
+    let required = object_type != Some("Thread");
     match object_type {
-        Some("List") => PortSpec::typed("target", PortType::List, Some("List"), false),
-        Some(obj) => PortSpec::object("target", obj, false),
-        None => PortSpec::data("target", PortType::Object, false),
+        Some("List") => PortSpec::typed("target", PortType::List, Some("List"), required),
+        Some(obj) => PortSpec::object("target", obj, required),
+        None => PortSpec::data("target", PortType::Object, required),
     }
 }
 
@@ -566,7 +567,6 @@ fn method_call_input_ports(
             PortSpec::flow("in_flow"),
             target_port_spec(object_type),
             PortSpec::data("args", PortType::List, false),
-            PortSpec::data("params", PortType::List, false),
         ];
     }
 
@@ -578,14 +578,23 @@ fn method_call_input_ports(
     ports.push(target_port_spec(object_type));
 
     let mut seen = HashSet::new();
-    for entry in matches {
+    for entry in &matches {
         for param in &entry.params {
+            if param.arg_style == ArgStyle::ExpandedNamedMap {
+                continue;
+            }
             if seen.insert(param.name.as_str()) {
+                let required = matches.iter().all(|candidate| {
+                    candidate
+                        .params
+                        .iter()
+                        .any(|p| p.name == param.name && p.required)
+                });
                 ports.push(PortSpec::typed(
                     &param.name,
                     PortType::from_api_param_type(param.param_type),
                     param.object_type.as_deref(),
-                    false,
+                    required,
                 ));
             }
         }

@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1.4 + M1.5 红队审计 P0/P1/P2 修复）
+
+- **P0 阻断缺陷修复（`src/graph/v3/{node,validation}.rs`、`src/code_gen/lower.rs`）**：
+  - **P0-1**：`validate_param_value` 区分顶层端口绑定与 `ParamValue::List`/`Map` 嵌套元素，修复合法跨阶段 `Goto(params={ sso: Ref(...) })` 被外层 `List` 端口误判 `TYPE_MISMATCH` 的问题，同时对 `VariadicPositional` 列表保留元素级类型与 `object_type` 校验。
+  - **P0-2**：`lower_mission_flow` 将主标签 `thread`、`shared_vars` 及嵌套 `local_listeners` 统一改为 `Local("name", value)` 作用域隔离写法，彻底阻止 `.code` 向上透写劫持多流程句柄；`validate_mission_flow` 拦截保留名 `thread`（`RESERVED_SHARED_VAR`）。
+  - **P0-3**：拦截 `auto_spawn == true` 且缺少 `var_name` 的 `ListenerBlock` 与无 `result_var` 且无 `out_listener` 消费者的 `SpawnListener` 节点（`DANGLING_LISTENER`）。
+  - **P0-4**：`validate_edges` / `validate_block_graph` 强制校验结构化控制流约束，拦截分支汇合 `flow_in > 1`（`MULTIPLE_FLOW_INPUTS`）、多入口断连图（`MULTIPLE_ENTRY_NODES`）与不可达流节点（`UNREACHABLE_FLOW_NODE`）。
+  - **P0-5**：校验 `ParamValue::Map` 键名合法性与重复键（`DUPLICATE_MAP_KEY`）、拒绝 `ApiCall` 误用 `ApiEntryKind::Method`（`METHOD_IN_API_CALL`）、透传 `ApiEntry`/`MethodCall` 真实 `PortSpec.required` 并校验 `MISSING_REQUIRED_PARAM`。
+- **P1/P2 修复**：
+  - 移除 `Goto` / `SpawnThread` / `SpawnListener` / `MethodCall` / `ApiCall` 中不可接运行时 `List` 边的 `ExpandedNamedMap` 幽灵数据输入端口（`params` 等）；
+  - `NodeKind::Goto.target_label` 改为 `Option<String>` 并新增 `label` 输入端口以支持 `thread.Goto(nextcheckpoint)` 等动态跳转，同时将 `"thread"` Data 边与参数纳入跨线程判定消除假阳性 `UNRESOLVED_LABEL`；
+  - `detect_cycles(Data)` 纳入 `ParamValue::Ref` 隐式边，补充 `Ref` 的 `object_type` 检查，拒绝 `SharedVarDecl.init` 含 `Ref`（`INVALID_SHARED_VAR_REF`），在 `BlockLowerer` 按 `If`/`While`/`For` 分支作用域隔离 `bound_outputs` 并在验证器增加支配路径数据流顺序校验（`INVALID_DATA_FLOW_ORDER`）；
+  - 收紧 `SetVar` 左值语法解析与只读内置全局变量写保护（`_state` 等），强制非 `Thread` 的 `MethodCall` 提供 `target`（`MISSING_METHOD_TARGET`）；
+  - 将 `MissionFlow` 自动首跳判定收紧为“仅当 `init_body` 主干无条件对当前线程 `Goto` 时跳过”，校验同作用域句柄变量冲突（`DUPLICATE_HANDLE_VAR`），并在 `validate_module_with_symbols` 中检查跨文件顶层标签冲突；
+  - 清理 P2：`LiteralOrExpr` 禁止 `PortType::Flow`、`CheckHandcuffs` 输出改为 `PortType::Boolean`、`StatePath` 拦截空段/非法点号、拦截多行 `ParamValue::Expr`（`MULTILINE_INLINE_EXPR`）、对循环外 `Break` 发出 `BREAK_OUTSIDE_LOOP` 警告。
+- **验证**：新增 11 项针对全部 P0/P1/P2 场景的回归单测（`validation.rs` 8 项 + `lower.rs` 3 项），`cargo test`（256 lib + 9 integration）全部通过，`cargo clippy --lib` 0 warnings。
+
 ### 新增（v3 M1 Step 4：.code AST 降级编译器核心）
 
 - **声明式 AST 降级编译器（`src/code_gen/lower.rs`，导出至 `src/code_gen/mod.rs`）**：
