@@ -1,9 +1,12 @@
-//! v3 端到端集成测试：JSON v3.0 往返、`ProjectV3` 多文件工程管理（含无 `meta.json`）及 3 组落盘黄金快照
+//! v3 端到端集成测试：JSON v3.0 往返、`ProjectV3` 多文件工程管理（含无 `meta.json`）、4 组落盘黄金快照与 `Expr` 逃生舱红线
 
 use CM2Editer::api::catalog::ApiCatalog;
 use CM2Editer::code_gen::compile_module_with_symbols;
 use CM2Editer::error::{FlowError, Result};
-use CM2Editer::graph::v3::{BlockGraph, GraphValidator, MissionModule, ProjectSymbolTable};
+use CM2Editer::graph::v3::{
+    BlockGraph, GraphValidator, MissionModule, ParamExpr, ParamValue, ProjectSymbolTable,
+    is_valid_code_ident,
+};
 use CM2Editer::project::EDITOR_DIR;
 use CM2Editer::project_v3::{LocalizedText, ProjectV3};
 use CM2Editer::serializer::{GRAPH_VERSION_V3, GraphDocumentV3, ViewportV3};
@@ -91,6 +94,12 @@ fn assert_all_nodes_have_nonzero_positions(module: &MissionModule) {
                     &plst.body,
                 );
             }
+            for lfn in &phase.local_functions {
+                assert_graph_nonzero_positions(
+                    &format!("{}.{}.{}.fn.{}", module.name, flow.name, phase.name, lfn.name),
+                    &lfn.body,
+                );
+            }
         }
     }
     for func in &module.functions {
@@ -99,6 +108,84 @@ fn assert_all_nodes_have_nonzero_positions(module: &MissionModule) {
     for lst in &module.listeners {
         assert_graph_nonzero_positions(&format!("{}.lst.{}", module.name, lst.name), &lst.body);
     }
+}
+
+fn collect_exprs_in_param(val: &ParamValue, out: &mut Vec<String>) {
+    match val {
+        ParamValue::Expr(raw) => out.push(raw.clone()),
+        ParamValue::Op(expr) => match expr.as_ref() {
+            ParamExpr::Unary { operand, .. } => collect_exprs_in_param(operand, out),
+            ParamExpr::Binary { left, right, .. } => {
+                collect_exprs_in_param(left, out);
+                collect_exprs_in_param(right, out);
+            }
+            ParamExpr::Member { target, .. } => collect_exprs_in_param(target, out),
+            ParamExpr::Index { target, key } => {
+                collect_exprs_in_param(target, out);
+                collect_exprs_in_param(key, out);
+            }
+        },
+        ParamValue::List(items) => {
+            for item in items {
+                collect_exprs_in_param(item, out);
+            }
+        }
+        ParamValue::Map(entries) => {
+            for (_, v) in entries {
+                collect_exprs_in_param(v, out);
+            }
+        }
+        ParamValue::Null | ParamValue::Literal(_) | ParamValue::Ref { .. } | ParamValue::Var(_) => {}
+    }
+}
+
+fn collect_exprs_in_graph(graph: &BlockGraph, out: &mut Vec<String>) {
+    for node in &graph.nodes {
+        for val in node.params.values() {
+            collect_exprs_in_param(val, out);
+        }
+    }
+}
+
+fn collect_param_exprs(module: &MissionModule) -> Vec<String> {
+    let mut exprs = Vec::new();
+    collect_exprs_in_graph(&module.init, &mut exprs);
+    for flow in &module.flows {
+        for sv in &flow.shared_vars {
+            collect_exprs_in_param(&sv.init, &mut exprs);
+        }
+        collect_exprs_in_graph(&flow.init_body, &mut exprs);
+        for lst in &flow.local_listeners {
+            collect_exprs_in_graph(&lst.body, &mut exprs);
+        }
+        for phase in &flow.phases {
+            collect_exprs_in_graph(&phase.body, &mut exprs);
+            for plst in &phase.local_listeners {
+                collect_exprs_in_graph(&plst.body, &mut exprs);
+            }
+            for lfn in &phase.local_functions {
+                collect_exprs_in_graph(&lfn.body, &mut exprs);
+            }
+        }
+    }
+    for func in &module.functions {
+        collect_exprs_in_graph(&func.body, &mut exprs);
+    }
+    for lst in &module.listeners {
+        collect_exprs_in_graph(&lst.body, &mut exprs);
+    }
+    exprs
+}
+
+fn assert_clean_middle_level_expr_redline(suite_label: &str, module: &MissionModule) -> usize {
+    let exprs = collect_param_exprs(module);
+    for raw in &exprs {
+        assert!(
+            !is_valid_code_ident(raw.trim()),
+            "`{suite_label}` uses bare variable `{raw}` in ParamValue::Expr instead of ParamValue::Var"
+        );
+    }
+    exprs.len()
 }
 
 /// 核查生成 `.code` 文本的词法与结构不变量（Tab 缩进、无 `//` 注释、无 `.Destroy()`、无 `_result = null`、无悬空 Listener、无 `[...]`/`{...}` 集合字面量）
@@ -314,12 +401,23 @@ fn golden_snapshot_1_test_mission_dual_file() -> Result<()> {
     assert_json_roundtrip_lossless(&doc_main)?;
     assert_all_nodes_have_nonzero_positions(&doc_common.module);
     assert_all_nodes_have_nonzero_positions(&doc_main.module);
+    let expr_total = assert_clean_middle_level_expr_redline("snapshot1/common", &doc_common.module)
+        + assert_clean_middle_level_expr_redline("snapshot1/main", &doc_main.module);
+    assert!(
+        expr_total <= 5,
+        "snapshot 1 ParamValue::Expr count ({expr_total}) exceeds redline"
+    );
 
     let report = GraphValidator::validate_project(&[&doc_main.module, &doc_common.module], catalog);
     assert!(
         report.is_ok(),
         "snapshot 1 validation failed: {:?}",
         report.errors()
+    );
+    assert!(
+        report.warnings().is_empty(),
+        "snapshot 1 unexpected warnings: {:?}",
+        report.warnings()
     );
 
     let (symbols, issues) =
@@ -349,6 +447,11 @@ fn golden_snapshot_2_messenger_chat_buttons_gallery() -> Result<()> {
     let (doc, _) = load_v3_json_doc("snapshot2_messenger", "main")?;
     assert_json_roundtrip_lossless(&doc)?;
     assert_all_nodes_have_nonzero_positions(&doc.module);
+    let expr_count = assert_clean_middle_level_expr_redline("snapshot2/main", &doc.module);
+    assert!(
+        expr_count <= 5,
+        "snapshot 2 ParamValue::Expr count ({expr_count}) exceeds redline"
+    );
 
     let (symbols, issues) = ProjectSymbolTable::from_modules(&[&doc.module]);
     assert!(issues.is_empty(), "symbol table issues: {:?}", issues);
@@ -358,6 +461,11 @@ fn golden_snapshot_2_messenger_chat_buttons_gallery() -> Result<()> {
         report.is_ok(),
         "snapshot 2 validation failed: {:?}",
         report.errors()
+    );
+    assert!(
+        report.warnings().is_empty(),
+        "snapshot 2 unexpected warnings: {:?}",
+        report.warnings()
     );
 
     let compiled = compile_module_with_symbols(&doc.module, catalog, &symbols)?;
@@ -374,6 +482,11 @@ fn golden_snapshot_3_multi_hud_state_queries_and_rawcode() -> Result<()> {
     let (doc, _) = load_v3_json_doc("snapshot3_hud_state", "main")?;
     assert_json_roundtrip_lossless(&doc)?;
     assert_all_nodes_have_nonzero_positions(&doc.module);
+    let expr_count = assert_clean_middle_level_expr_redline("snapshot3/main", &doc.module);
+    assert!(
+        expr_count <= 5,
+        "snapshot 3 ParamValue::Expr count ({expr_count}) exceeds redline"
+    );
 
     let (symbols, issues) = ProjectSymbolTable::from_modules(&[&doc.module]);
     assert!(issues.is_empty(), "symbol table issues: {:?}", issues);
@@ -384,11 +497,91 @@ fn golden_snapshot_3_multi_hud_state_queries_and_rawcode() -> Result<()> {
         "snapshot 3 validation failed: {:?}",
         report.errors()
     );
+    assert!(
+        report.warnings().is_empty(),
+        "snapshot 3 unexpected warnings: {:?}",
+        report.warnings()
+    );
 
     let compiled = compile_module_with_symbols(&doc.module, catalog, &symbols)?;
     assert_valid_code_syntax_invariants(&compiled);
 
     let golden = load_golden_code("snapshot3_hud_state", "main")?;
     assert_eq!(compiled, golden);
+    assert!(
+        compiled.contains("_state.NPCs.Count() > 0"),
+        "snapshot 3 must guard _state.NPCs[0] access with _state.NPCs.Count() > 0"
+    );
+    Ok(())
+}
+
+#[test]
+fn golden_snapshot_4_wait_seconds_macro_continuation() -> Result<()> {
+    let catalog = ApiCatalog::global();
+    let (doc, _) = load_v3_json_doc("snapshot4_wait_macro", "main")?;
+    assert_json_roundtrip_lossless(&doc)?;
+    assert_all_nodes_have_nonzero_positions(&doc.module);
+    assert_eq!(
+        assert_clean_middle_level_expr_redline("snapshot4/main", &doc.module),
+        0,
+        "snapshot 4 must not rely on ParamValue::Expr"
+    );
+
+    let (symbols, issues) = ProjectSymbolTable::from_modules(&[&doc.module]);
+    assert!(issues.is_empty(), "symbol table issues: {:?}", issues);
+
+    let report = GraphValidator::validate_module_with_symbols(&doc.module, catalog, &symbols);
+    assert!(
+        report.is_ok(),
+        "snapshot 4 validation failed: {:?}",
+        report.errors()
+    );
+    assert!(
+        report.warnings().is_empty(),
+        "snapshot 4 unexpected warnings: {:?}",
+        report.warnings()
+    );
+
+    let compiled = compile_module_with_symbols(&doc.module, catalog, &symbols)?;
+    assert_valid_code_syntax_invariants(&compiled);
+
+    let golden = load_golden_code("snapshot4_wait_macro", "main")?;
+    assert_eq!(compiled, golden);
+    Ok(())
+}
+
+#[test]
+fn golden_snapshots_combined_expr_redline_and_ipc_flow_error_roundtrip() -> Result<()> {
+    let mut total_exprs = 0;
+    for (suite, stem) in [
+        ("snapshot1_test_mission", "common"),
+        ("snapshot1_test_mission", "main"),
+        ("snapshot2_messenger", "main"),
+        ("snapshot3_hud_state", "main"),
+    ] {
+        let (doc, _) = load_v3_json_doc(suite, stem)?;
+        total_exprs += assert_clean_middle_level_expr_redline(&format!("{suite}/{stem}"), &doc.module);
+    }
+    assert!(
+        total_exprs <= 5,
+        "combined core snapshot ParamValue::Expr count {total_exprs} exceeds <= 5 budget"
+    );
+
+    // M2 Tauri IPC 错误结构可往返序列化
+    let errs = [
+        FlowError::Validation("[E] demo".to_string()),
+        FlowError::VersionMismatch {
+            file: "2.0".to_string(),
+            supported: GRAPH_VERSION_V3.to_string(),
+        },
+        FlowError::NodeNotFound("n1".to_string()),
+    ];
+    for err in errs {
+        let json = serde_json::to_string(&err)
+            .map_err(|e| FlowError::Json(format!("serialize FlowError: {e}")))?;
+        let decoded: FlowError = serde_json::from_str(&json)
+            .map_err(|e| FlowError::Json(format!("deserialize FlowError: {e}")))?;
+        assert_eq!(decoded, err);
+    }
     Ok(())
 }

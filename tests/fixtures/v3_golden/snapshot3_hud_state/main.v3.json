@@ -1,32 +1,65 @@
 {
   "version": "3.0",
   "module": {
-    "id": "mod_hud",
+    "id": "mod_hud_state",
     "name": "main",
     "init": {
       "nodes": [
         {
-          "id": "g_notice",
+          "id": "n_np_init",
+          "kind": {
+            "kind": "ApiCall",
+            "api_id": "create_mission_panel"
+          },
+          "position": {
+            "x": 120.0,
+            "y": 100.0
+          },
+          "params": {},
+          "label": null,
+          "result_var": null,
+          "bind_local": false
+        },
+        {
+          "id": "n_global_np",
           "kind": {
             "kind": "GlobalVar",
             "name": "notice_panel",
             "is_write": true
           },
           "position": {
-            "x": 120.0,
-            "y": 80.0
+            "x": 360.0,
+            "y": 100.0
           },
           "params": {
             "value": {
-              "kind": "Expr",
-              "value": "CreateMissionPanel()"
+              "kind": "Ref",
+              "value": {
+                "node": "n_np_init",
+                "port": "out_panel"
+              }
             }
           },
           "label": null,
-          "result_var": null
+          "result_var": null,
+          "bind_local": false
         }
       ],
-      "edges": []
+      "edges": [
+        {
+          "id": "mi_e_0",
+          "kind": "Flow",
+          "from": {
+            "node": "n_np_init",
+            "port": "out_flow"
+          },
+          "to": {
+            "node": "n_global_np",
+            "port": "in_flow"
+          },
+          "waypoints": []
+        }
+      ]
     },
     "flows": [
       {
@@ -35,20 +68,6 @@
         "var_name": "hud_thread",
         "auto_start": true,
         "shared_vars": [
-          {
-            "name": "hud",
-            "init": {
-              "kind": "Expr",
-              "value": "CreateMissionPanel()"
-            }
-          },
-          {
-            "name": "banner",
-            "init": {
-              "kind": "Expr",
-              "value": "CreateText()"
-            }
-          },
           {
             "name": "timer",
             "init": {
@@ -63,14 +82,44 @@
         "init_body": {
           "nodes": [
             {
-              "id": "h_size",
+              "id": "hi_hud",
+              "kind": {
+                "kind": "ApiCall",
+                "api_id": "create_mission_panel"
+              },
+              "position": {
+                "x": 120.0,
+                "y": 100.0
+              },
+              "params": {},
+              "label": null,
+              "result_var": "hud",
+              "bind_local": true
+            },
+            {
+              "id": "hi_ban",
+              "kind": {
+                "kind": "ApiCall",
+                "api_id": "create_text"
+              },
+              "position": {
+                "x": 360.0,
+                "y": 100.0
+              },
+              "params": {},
+              "label": null,
+              "result_var": "banner",
+              "bind_local": true
+            },
+            {
+              "id": "hi_bsz",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Text",
                 "method": "SetSize"
               },
               "position": {
-                "x": 140.0,
+                "x": 600.0,
                 "y": 100.0
               },
               "params": {
@@ -82,22 +131,23 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "banner"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "h_anc",
+              "id": "hi_banc",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Text",
                 "method": "SetAnchor"
               },
               "position": {
-                "x": 400.0,
+                "x": 840.0,
                 "y": 100.0
               },
               "params": {
@@ -116,27 +166,28 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "banner"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "h_vis",
+              "id": "hi_hvis",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetVisible"
               },
               "position": {
-                "x": 660.0,
-                "y": 100.0
+                "x": 120.0,
+                "y": 240.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "hud"
                 },
                 "visible": {
@@ -148,22 +199,23 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "h_gvis",
+              "id": "hi_gvis",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetGaugeVisible"
               },
               "position": {
-                "x": 920.0,
-                "y": 100.0
+                "x": 360.0,
+                "y": 240.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "hud"
                 },
                 "visible": {
@@ -175,45 +227,72 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             }
           ],
           "edges": [
             {
-              "id": "hi_0",
+              "id": "hi_e_0",
               "kind": "Flow",
               "from": {
-                "node": "h_size",
+                "node": "hi_hud",
                 "port": "out_flow"
               },
               "to": {
-                "node": "h_anc",
+                "node": "hi_ban",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "hi_1",
+              "id": "hi_e_1",
               "kind": "Flow",
               "from": {
-                "node": "h_anc",
+                "node": "hi_ban",
                 "port": "out_flow"
               },
               "to": {
-                "node": "h_vis",
+                "node": "hi_bsz",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "hi_2",
+              "id": "hi_e_2",
               "kind": "Flow",
               "from": {
-                "node": "h_vis",
+                "node": "hi_bsz",
                 "port": "out_flow"
               },
               "to": {
-                "node": "h_gvis",
+                "node": "hi_banc",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "hi_e_3",
+              "kind": "Flow",
+              "from": {
+                "node": "hi_banc",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "hi_hvis",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "hi_e_4",
+              "kind": "Flow",
+              "from": {
+                "node": "hi_hvis",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "hi_gvis",
                 "port": "in_flow"
               },
               "waypoints": []
@@ -236,12 +315,12 @@
                     "method": "SetText"
                   },
                   "position": {
-                    "x": 160.0,
-                    "y": 280.0
+                    "x": 120.0,
+                    "y": 100.0
                   },
                   "params": {
                     "target": {
-                      "kind": "Expr",
+                      "kind": "Var",
                       "value": "hud"
                     },
                     "text": {
@@ -253,7 +332,8 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
                   "id": "in_evt",
@@ -262,8 +342,8 @@
                     "api_id": "set_event"
                   },
                   "position": {
-                    "x": 420.0,
-                    "y": 280.0
+                    "x": 360.0,
+                    "y": 100.0
                   },
                   "params": {
                     "event_name": {
@@ -282,27 +362,29 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
                   "id": "in_goto",
                   "kind": {
                     "kind": "Goto",
-                    "thread_expr": null,
+                    "thread_expr": "thread",
                     "target_label": "watch"
                   },
                   "position": {
-                    "x": 680.0,
-                    "y": 280.0
+                    "x": 600.0,
+                    "y": 100.0
                   },
                   "params": {},
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 }
               ],
               "edges": [
                 {
-                  "id": "in_0",
+                  "id": "in_e_0",
                   "kind": "Flow",
                   "from": {
                     "node": "in_txt",
@@ -315,7 +397,7 @@
                   "waypoints": []
                 },
                 {
-                  "id": "in_1",
+                  "id": "in_e_1",
                   "kind": "Flow",
                   "from": {
                     "node": "in_evt",
@@ -329,7 +411,8 @@
                 }
               ]
             },
-            "local_listeners": []
+            "local_listeners": [],
+            "local_functions": []
           },
           {
             "id": "p_watch",
@@ -338,15 +421,15 @@
             "body": {
               "nodes": [
                 {
-                  "id": "w_init_t",
+                  "id": "wa_rst",
                   "kind": {
                     "kind": "SetVar",
                     "target": "timer",
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 160.0,
-                    "y": 460.0
+                    "x": 120.0,
+                    "y": 100.0
                   },
                   "params": {
                     "value": {
@@ -358,10 +441,11 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
-                  "id": "w_lst",
+                  "id": "wa_lst",
                   "kind": {
                     "kind": "SpawnListener",
                     "listener_kind": "Listener",
@@ -369,24 +453,25 @@
                     "event_name": null
                   },
                   "position": {
-                    "x": 420.0,
-                    "y": 460.0
+                    "x": 360.0,
+                    "y": 100.0
                   },
                   "params": {},
                   "label": null,
-                  "result_var": "watch_listener"
+                  "result_var": "watch_listener",
+                  "bind_local": false
                 }
               ],
               "edges": [
                 {
-                  "id": "w_start_0",
+                  "id": "wa_e_0",
                   "kind": "Flow",
                   "from": {
-                    "node": "w_init_t",
+                    "node": "wa_rst",
                     "port": "out_flow"
                   },
                   "to": {
-                    "node": "w_lst",
+                    "node": "wa_lst",
                     "port": "in_flow"
                   },
                   "waypoints": []
@@ -405,7 +490,7 @@
                 "body": {
                   "nodes": [
                     {
-                      "id": "q_cos",
+                      "id": "wt_cos",
                       "kind": {
                         "kind": "StateQuery",
                         "query": {
@@ -417,138 +502,143 @@
                         }
                       },
                       "position": {
-                        "x": 220.0,
-                        "y": 550.0
+                        "x": 120.0,
+                        "y": 100.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "q_toy",
-                      "kind": {
-                        "kind": "StateQuery",
-                        "query": {
-                          "kind": "CheckAdultToy",
-                          "value": {
-                            "toy": "Vibrator",
-                            "equipped_only": false
-                          }
-                        }
-                      },
-                      "position": {
-                        "x": 480.0,
-                        "y": 550.0
-                      },
-                      "params": {},
-                      "label": null,
-                      "result_var": null
-                    },
-                    {
-                      "id": "q_hc",
-                      "kind": {
-                        "kind": "StateQuery",
-                        "query": {
-                          "kind": "CheckHandcuffs",
-                          "value": {
-                            "check_type": "KeyHandcuff"
-                          }
-                        }
-                      },
-                      "position": {
-                        "x": 740.0,
-                        "y": 550.0
-                      },
-                      "params": {},
-                      "label": null,
-                      "result_var": null
-                    },
-                    {
-                      "id": "q_npc",
+                      "id": "wt_toy",
                       "kind": {
                         "kind": "StateQuery",
                         "query": {
                           "kind": "StatePath",
                           "value": {
-                            "path": "NPCs[0].SeesPlayer"
+                            "path": "AdultToys.Vibrator"
                           }
                         }
                       },
                       "position": {
-                        "x": 1000.0,
-                        "y": 550.0
+                        "x": 360.0,
+                        "y": 100.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_if",
+                      "id": "wt_if",
                       "kind": {
                         "kind": "If",
                         "elseif_count": 1
                       },
                       "position": {
-                        "x": 1260.0,
-                        "y": 550.0
+                        "x": 600.0,
+                        "y": 100.0
                       },
-                      "params": {},
+                      "params": {
+                        "cond": {
+                          "kind": "Ref",
+                          "value": {
+                            "node": "wt_cos",
+                            "port": "out_value"
+                          }
+                        },
+                        "elseif_cond_0": {
+                          "kind": "Op",
+                          "value": {
+                            "op_kind": "Binary",
+                            "op": "Ne",
+                            "left": {
+                              "kind": "Ref",
+                              "value": {
+                                "node": "wt_toy",
+                                "port": "out_value"
+                              }
+                            },
+                            "right": {
+                              "kind": "Null"
+                            }
+                          }
+                        }
+                      },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_tadd",
+                      "id": "wt_inc",
                       "kind": {
                         "kind": "SetVar",
                         "target": "timer",
                         "op": "AddAssign"
                       },
                       "position": {
-                        "x": 220.0,
-                        "y": 700.0
+                        "x": 840.0,
+                        "y": 100.0
                       },
                       "params": {
                         "value": {
-                          "kind": "Expr",
+                          "kind": "Var",
                           "value": "_timediff"
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_gauge",
+                      "id": "wt_gp",
                       "kind": {
                         "kind": "MethodCall",
                         "object_type": "MissionPanel",
                         "method": "SetGaugeProgress"
                       },
                       "position": {
-                        "x": 480.0,
-                        "y": 700.0
+                        "x": 120.0,
+                        "y": 240.0
                       },
                       "params": {
                         "progress": {
-                          "kind": "Expr",
-                          "value": "timer / 2.5"
+                          "kind": "Op",
+                          "value": {
+                            "op_kind": "Binary",
+                            "op": "Div",
+                            "left": {
+                              "kind": "Var",
+                              "value": "timer"
+                            },
+                            "right": {
+                              "kind": "Literal",
+                              "value": {
+                                "kind": "Number",
+                                "value": 2.5
+                              }
+                            }
+                          }
                         },
                         "target": {
-                          "kind": "Expr",
+                          "kind": "Var",
                           "value": "hud"
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_rng",
+                      "id": "wt_rng",
                       "kind": {
                         "kind": "ApiCall",
                         "api_id": "range_stop"
                       },
                       "position": {
-                        "x": 740.0,
-                        "y": 700.0
+                        "x": 360.0,
+                        "y": 240.0
                       },
                       "params": {
                         "stop": {
@@ -560,115 +650,240 @@
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_for",
+                      "id": "wt_for",
                       "kind": {
                         "kind": "For",
                         "var": "idx"
                       },
                       "position": {
-                        "x": 1000.0,
-                        "y": 700.0
+                        "x": 600.0,
+                        "y": 240.0
+                      },
+                      "params": {
+                        "iter": {
+                          "kind": "Ref",
+                          "value": {
+                            "node": "wt_rng",
+                            "port": "out_list"
+                          }
+                        }
+                      },
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_hc",
+                      "kind": {
+                        "kind": "StateQuery",
+                        "query": {
+                          "kind": "StatePath",
+                          "value": {
+                            "path": "Handcuffs.Type"
+                          }
+                        }
+                      },
+                      "position": {
+                        "x": 840.0,
+                        "y": 240.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_lhc",
+                      "id": "wt_for_log",
                       "kind": {
                         "kind": "ApiCall",
                         "api_id": "log"
                       },
                       "position": {
-                        "x": 1260.0,
-                        "y": 700.0
+                        "x": 120.0,
+                        "y": 380.0
                       },
-                      "params": {},
+                      "params": {
+                        "output": {
+                          "kind": "Op",
+                          "value": {
+                            "op_kind": "Binary",
+                            "op": "Eq",
+                            "left": {
+                              "kind": "Ref",
+                              "value": {
+                                "node": "wt_hc",
+                                "port": "out_value"
+                              }
+                            },
+                            "right": {
+                              "kind": "Literal",
+                              "value": {
+                                "kind": "String",
+                                "value": "KeyHandcuff"
+                              }
+                            }
+                          }
+                        }
+                      },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_brk",
+                      "id": "wt_brk",
                       "kind": {
                         "kind": "Break"
                       },
                       "position": {
-                        "x": 220.0,
-                        "y": 850.0
+                        "x": 360.0,
+                        "y": 380.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_if_done",
+                      "id": "wt_if_done",
                       "kind": {
                         "kind": "If",
                         "elseif_count": 0
                       },
                       "position": {
-                        "x": 480.0,
-                        "y": 850.0
+                        "x": 600.0,
+                        "y": 380.0
                       },
                       "params": {
                         "cond": {
-                          "kind": "Expr",
-                          "value": "timer >= 2.5"
+                          "kind": "Op",
+                          "value": {
+                            "op_kind": "Binary",
+                            "op": "Ge",
+                            "left": {
+                              "kind": "Var",
+                              "value": "timer"
+                            },
+                            "right": {
+                              "kind": "Literal",
+                              "value": {
+                                "kind": "Number",
+                                "value": 2.5
+                              }
+                            }
+                          }
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_done",
+                      "id": "wt_goto",
                       "kind": {
                         "kind": "Goto",
-                        "thread_expr": null,
+                        "thread_expr": "thread",
                         "target_label": "complete"
                       },
                       "position": {
-                        "x": 740.0,
-                        "y": 850.0
+                        "x": 840.0,
+                        "y": 380.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_raw",
+                      "id": "wt_raw",
                       "kind": {
                         "kind": "RawCode",
                         "lines": [
-                          "# custom HUD alert",
-                          "banner.Clear()",
-                          "banner.Add(text=\"Toy Equipped Alert\", duration=1.5)"
+                          "# custom HUD alert"
                         ]
                       },
                       "position": {
-                        "x": 1000.0,
-                        "y": 850.0
+                        "x": 120.0,
+                        "y": 520.0
                       },
                       "params": {},
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_etxt",
+                      "id": "wt_bclr",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "Text",
+                        "method": "Clear"
+                      },
+                      "position": {
+                        "x": 360.0,
+                        "y": 520.0
+                      },
+                      "params": {
+                        "target": {
+                          "kind": "Var",
+                          "value": "banner"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_badd",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "Text",
+                        "method": "Add"
+                      },
+                      "position": {
+                        "x": 600.0,
+                        "y": 520.0
+                      },
+                      "params": {
+                        "duration": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Number",
+                            "value": 1.5
+                          }
+                        },
+                        "target": {
+                          "kind": "Var",
+                          "value": "banner"
+                        },
+                        "text": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "String",
+                            "value": "Toy Equipped Alert"
+                          }
+                        }
+                      },
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_clr_txt",
                       "kind": {
                         "kind": "MethodCall",
                         "object_type": "MissionPanel",
                         "method": "SetText"
                       },
                       "position": {
-                        "x": 1260.0,
-                        "y": 850.0
+                        "x": 840.0,
+                        "y": 520.0
                       },
                       "params": {
                         "target": {
-                          "kind": "Expr",
+                          "kind": "Var",
                           "value": "hud"
                         },
                         "text": {
@@ -680,18 +895,19 @@
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_erst",
+                      "id": "wt_clr_tmr",
                       "kind": {
                         "kind": "SetVar",
                         "target": "timer",
                         "op": "Assign"
                       },
                       "position": {
-                        "x": 220.0,
-                        "y": 1000.0
+                        "x": 120.0,
+                        "y": 660.0
                       },
                       "params": {
                         "value": {
@@ -703,228 +919,313 @@
                         }
                       },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     },
                     {
-                      "id": "w_nlog",
+                      "id": "wt_npcs",
+                      "kind": {
+                        "kind": "StateQuery",
+                        "query": {
+                          "kind": "StatePath",
+                          "value": {
+                            "path": "NPCs"
+                          }
+                        }
+                      },
+                      "position": {
+                        "x": 360.0,
+                        "y": 660.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_npc_cnt",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "List",
+                        "method": "Count"
+                      },
+                      "position": {
+                        "x": 600.0,
+                        "y": 660.0
+                      },
+                      "params": {
+                        "target": {
+                          "kind": "Ref",
+                          "value": {
+                            "node": "wt_npcs",
+                            "port": "out_value"
+                          }
+                        }
+                      },
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_if_npc",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 0
+                      },
+                      "position": {
+                        "x": 840.0,
+                        "y": 660.0
+                      },
+                      "params": {
+                        "cond": {
+                          "kind": "Op",
+                          "value": {
+                            "op_kind": "Binary",
+                            "op": "Gt",
+                            "left": {
+                              "kind": "Ref",
+                              "value": {
+                                "node": "wt_npc_cnt",
+                                "port": "out_count"
+                              }
+                            },
+                            "right": {
+                              "kind": "Literal",
+                              "value": {
+                                "kind": "Number",
+                                "value": 0.0
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_npc_sees",
+                      "kind": {
+                        "kind": "StateQuery",
+                        "query": {
+                          "kind": "StatePath",
+                          "value": {
+                            "path": "NPCs[0].SeesPlayer"
+                          }
+                        }
+                      },
+                      "position": {
+                        "x": 120.0,
+                        "y": 800.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null,
+                      "bind_local": false
+                    },
+                    {
+                      "id": "wt_log_npc",
                       "kind": {
                         "kind": "ApiCall",
                         "api_id": "log"
                       },
                       "position": {
-                        "x": 480.0,
-                        "y": 1000.0
+                        "x": 360.0,
+                        "y": 800.0
                       },
-                      "params": {},
+                      "params": {
+                        "output": {
+                          "kind": "Ref",
+                          "value": {
+                            "node": "wt_npc_sees",
+                            "port": "out_value"
+                          }
+                        }
+                      },
                       "label": null,
-                      "result_var": null
+                      "result_var": null,
+                      "bind_local": false
                     }
                   ],
                   "edges": [
                     {
-                      "id": "wd1",
-                      "kind": "Data",
-                      "from": {
-                        "node": "q_cos",
-                        "port": "out_value"
-                      },
-                      "to": {
-                        "node": "w_if",
-                        "port": "cond"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wd2",
-                      "kind": "Data",
-                      "from": {
-                        "node": "q_toy",
-                        "port": "out_value"
-                      },
-                      "to": {
-                        "node": "w_if",
-                        "port": "elseif_cond_0"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wd3",
-                      "kind": "Data",
-                      "from": {
-                        "node": "w_rng",
-                        "port": "out_list"
-                      },
-                      "to": {
-                        "node": "w_for",
-                        "port": "iter"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wd4",
-                      "kind": "Data",
-                      "from": {
-                        "node": "q_hc",
-                        "port": "out_value"
-                      },
-                      "to": {
-                        "node": "w_lhc",
-                        "port": "output"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wd5",
-                      "kind": "Data",
-                      "from": {
-                        "node": "q_npc",
-                        "port": "out_value"
-                      },
-                      "to": {
-                        "node": "w_nlog",
-                        "port": "output"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_t",
+                      "id": "wt_e1",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_if",
+                        "node": "wt_if",
                         "port": "out_true"
                       },
                       "to": {
-                        "node": "w_tadd",
+                        "node": "wt_inc",
                         "port": "in_flow"
                       },
                       "waypoints": []
                     },
                     {
-                      "id": "wf_tseq_0",
+                      "id": "wt_e2",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_tadd",
+                        "node": "wt_inc",
                         "port": "out_flow"
                       },
                       "to": {
-                        "node": "w_gauge",
+                        "node": "wt_gp",
                         "port": "in_flow"
                       },
                       "waypoints": []
                     },
                     {
-                      "id": "wf_tseq_1",
+                      "id": "wt_e3",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_gauge",
+                        "node": "wt_gp",
                         "port": "out_flow"
                       },
                       "to": {
-                        "node": "w_for",
+                        "node": "wt_for",
                         "port": "in_flow"
                       },
                       "waypoints": []
                     },
                     {
-                      "id": "wf_fseq_0",
+                      "id": "wt_e4",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_lhc",
-                        "port": "out_flow"
-                      },
-                      "to": {
-                        "node": "w_brk",
-                        "port": "in_flow"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_fbody",
-                      "kind": "Flow",
-                      "from": {
-                        "node": "w_for",
+                        "node": "wt_for",
                         "port": "out_body"
                       },
                       "to": {
-                        "node": "w_lhc",
+                        "node": "wt_for_log",
                         "port": "in_flow"
                       },
                       "waypoints": []
                     },
                     {
-                      "id": "wf_fnext",
+                      "id": "wt_e5",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_for",
-                        "port": "out_next"
-                      },
-                      "to": {
-                        "node": "w_if_done",
-                        "port": "in_flow"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_done",
-                      "kind": "Flow",
-                      "from": {
-                        "node": "w_if_done",
-                        "port": "out_true"
-                      },
-                      "to": {
-                        "node": "w_done",
-                        "port": "in_flow"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_el",
-                      "kind": "Flow",
-                      "from": {
-                        "node": "w_if",
-                        "port": "elseif_0"
-                      },
-                      "to": {
-                        "node": "w_raw",
-                        "port": "in_flow"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_no",
-                      "kind": "Flow",
-                      "from": {
-                        "node": "w_if",
-                        "port": "out_false"
-                      },
-                      "to": {
-                        "node": "w_etxt",
-                        "port": "in_flow"
-                      },
-                      "waypoints": []
-                    },
-                    {
-                      "id": "wf_eseq_0",
-                      "kind": "Flow",
-                      "from": {
-                        "node": "w_etxt",
+                        "node": "wt_for_log",
                         "port": "out_flow"
                       },
                       "to": {
-                        "node": "w_erst",
+                        "node": "wt_brk",
                         "port": "in_flow"
                       },
                       "waypoints": []
                     },
                     {
-                      "id": "wf_next",
+                      "id": "wt_e6",
                       "kind": "Flow",
                       "from": {
-                        "node": "w_if",
+                        "node": "wt_for",
                         "port": "out_next"
                       },
                       "to": {
-                        "node": "w_nlog",
+                        "node": "wt_if_done",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e7",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_if_done",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "wt_goto",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e8",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_if",
+                        "port": "elseif_0"
+                      },
+                      "to": {
+                        "node": "wt_raw",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e9",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_raw",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wt_bclr",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e10",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_bclr",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wt_badd",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e11",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_if",
+                        "port": "out_false"
+                      },
+                      "to": {
+                        "node": "wt_clr_txt",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e12",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_clr_txt",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wt_clr_tmr",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e13",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_if",
+                        "port": "out_next"
+                      },
+                      "to": {
+                        "node": "wt_if_npc",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wt_e14",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wt_if_npc",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "wt_log_npc",
                         "port": "in_flow"
                       },
                       "waypoints": []
@@ -932,7 +1233,8 @@
                   ]
                 }
               }
-            ]
+            ],
+            "local_functions": []
           },
           {
             "id": "p_complete",
@@ -941,19 +1243,19 @@
             "body": {
               "nodes": [
                 {
-                  "id": "cmp_txt",
+                  "id": "cmp_t",
                   "kind": {
                     "kind": "MethodCall",
                     "object_type": "MissionPanel",
                     "method": "SetText"
                   },
                   "position": {
-                    "x": 160.0,
-                    "y": 640.0
+                    "x": 120.0,
+                    "y": 100.0
                   },
                   "params": {
                     "target": {
-                      "kind": "Expr",
+                      "kind": "Var",
                       "value": "hud"
                     },
                     "text": {
@@ -965,18 +1267,19 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
-                  "id": "cmp_gauge",
+                  "id": "cmp_gp",
                   "kind": {
                     "kind": "MethodCall",
                     "object_type": "MissionPanel",
                     "method": "SetGaugeProgress"
                   },
                   "position": {
-                    "x": 420.0,
-                    "y": 640.0
+                    "x": 360.0,
+                    "y": 100.0
                   },
                   "params": {
                     "progress": {
@@ -987,12 +1290,13 @@
                       }
                     },
                     "target": {
-                      "kind": "Expr",
+                      "kind": "Var",
                       "value": "hud"
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
                   "id": "cmp_vis",
@@ -1002,12 +1306,12 @@
                     "method": "SetVisible"
                   },
                   "position": {
-                    "x": 680.0,
-                    "y": 640.0
+                    "x": 600.0,
+                    "y": 100.0
                   },
                   "params": {
                     "target": {
-                      "kind": "Expr",
+                      "kind": "Var",
                       "value": "hud"
                     },
                     "visible": {
@@ -1019,28 +1323,29 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 }
               ],
               "edges": [
                 {
-                  "id": "cmp_0",
+                  "id": "cmp_e_0",
                   "kind": "Flow",
                   "from": {
-                    "node": "cmp_txt",
+                    "node": "cmp_t",
                     "port": "out_flow"
                   },
                   "to": {
-                    "node": "cmp_gauge",
+                    "node": "cmp_gp",
                     "port": "in_flow"
                   },
                   "waypoints": []
                 },
                 {
-                  "id": "cmp_1",
+                  "id": "cmp_e_1",
                   "kind": "Flow",
                   "from": {
-                    "node": "cmp_gauge",
+                    "node": "cmp_gp",
                     "port": "out_flow"
                   },
                   "to": {
@@ -1051,12 +1356,13 @@
                 }
               ]
             },
-            "local_listeners": []
+            "local_listeners": [],
+            "local_functions": []
           }
         ]
       },
       {
-        "id": "flow_npc",
+        "id": "flow_patrol",
         "name": "npc_patrol",
         "var_name": "npc_thread",
         "auto_start": true,
@@ -1085,32 +1391,33 @@
             "body": {
               "nodes": [
                 {
-                  "id": "pt_while",
+                  "id": "pat_w",
                   "kind": {
                     "kind": "While"
                   },
                   "position": {
-                    "x": 160.0,
-                    "y": 600.0
+                    "x": 120.0,
+                    "y": 100.0
                   },
                   "params": {
                     "cond": {
-                      "kind": "Expr",
+                      "kind": "Var",
                       "value": "patrol_active"
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
-                  "id": "pt_log",
+                  "id": "pat_log",
                   "kind": {
                     "kind": "ApiCall",
                     "api_id": "log"
                   },
                   "position": {
-                    "x": 420.0,
-                    "y": 600.0
+                    "x": 360.0,
+                    "y": 100.0
                   },
                   "params": {
                     "output": {
@@ -1122,52 +1429,55 @@
                     }
                   },
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 },
                 {
-                  "id": "pt_brk",
+                  "id": "pat_brk",
                   "kind": {
                     "kind": "Break"
                   },
                   "position": {
-                    "x": 680.0,
-                    "y": 600.0
+                    "x": 600.0,
+                    "y": 100.0
                   },
                   "params": {},
                   "label": null,
-                  "result_var": null
+                  "result_var": null,
+                  "bind_local": false
                 }
               ],
               "edges": [
                 {
-                  "id": "pt_e1",
+                  "id": "pat_e1",
                   "kind": "Flow",
                   "from": {
-                    "node": "pt_while",
+                    "node": "pat_w",
                     "port": "out_body"
                   },
                   "to": {
-                    "node": "pt_log",
+                    "node": "pat_log",
                     "port": "in_flow"
                   },
                   "waypoints": []
                 },
                 {
-                  "id": "pt_e2",
+                  "id": "pat_e2",
                   "kind": "Flow",
                   "from": {
-                    "node": "pt_log",
+                    "node": "pat_log",
                     "port": "out_flow"
                   },
                   "to": {
-                    "node": "pt_brk",
+                    "node": "pat_brk",
                     "port": "in_flow"
                   },
                   "waypoints": []
                 }
               ]
             },
-            "local_listeners": []
+            "local_listeners": [],
+            "local_functions": []
           }
         ]
       }
@@ -1175,7 +1485,7 @@
     "functions": [],
     "listeners": [
       {
-        "id": "lst_global_notice",
+        "id": "lst_evt",
         "name": "on_notice_event",
         "kind": "EventListener",
         "event_name": "hud_notice",
@@ -1185,19 +1495,19 @@
         "body": {
           "nodes": [
             {
-              "id": "e_vis",
+              "id": "ev_vis",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetVisible"
               },
               "position": {
-                "x": 160.0,
-                "y": 140.0
+                "x": 120.0,
+                "y": 100.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "notice_panel"
                 },
                 "visible": {
@@ -1209,43 +1519,45 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "e_txt",
+              "id": "ev_txt",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetText"
               },
               "position": {
-                "x": 420.0,
-                "y": 140.0
+                "x": 360.0,
+                "y": 100.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "notice_panel"
                 },
                 "text": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "_eventdata"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             }
           ],
           "edges": [
             {
-              "id": "evt_0",
+              "id": "ev_e_0",
               "kind": "Flow",
               "from": {
-                "node": "e_vis",
+                "node": "ev_vis",
                 "port": "out_flow"
               },
               "to": {
-                "node": "e_txt",
+                "node": "ev_txt",
                 "port": "in_flow"
               },
               "waypoints": []
@@ -1255,10 +1567,12 @@
       }
     ]
   },
-  "meta": {},
+  "meta": {
+    "suite": "snapshot3_hud_state"
+  },
   "viewport": {
-    "x": 0.0,
-    "y": 0.0,
+    "x": 80.0,
+    "y": 40.0,
     "zoom": 1.0
   }
 }

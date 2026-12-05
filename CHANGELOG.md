@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+### 新增（v3 M1.7：中层积木表达、宏降级接口底座、高质量黄金标准与 M1.6b 复审收口）
+
+- **M1.6b 复审收口与 IPC 错误可序列化（`src/error.rs`、`src/project_v3.rs`）**：
+  - `P1-A`：`ProjectV3::update_module_graph` 组装跨文件符号校验候选列表时固定将当前编辑模块置于末尾，确保靠前模块修改不会漏报跨文件标签/句柄重名冲突；
+  - `P2-2` & `P2-3`：工程编译直接单次执行 `lower_module_to_ast_with_symbols` + `CodeEmitter::emit`；导出前置路径前缀校验先词法折叠 `.`/`..` 再对齐规范化祖先目录；
+  - 为 `FlowError` 补全 `PartialEq, Eq, Serialize, Deserialize` 派生，就绪 M2 Tauri v2 IPC 结构化错误回传。
+- **M1.7.1 局部构造与阶段局部回调（`src/graph/v3/{node,module,validation}.rs`、`src/code_gen/lower.rs`）**：
+  - 新增 `Node.bind_local: bool`（编译为 `Local("<result_var>", expr)`），校验 `INVALID_BIND_LOCAL`、`BIND_LOCAL_MISSING_RESULT_VAR` 与流内保留句柄名 `RESERVED_SHARED_VAR`；
+  - 新增 `PhaseBlock.local_functions`，支持阶段内局部回调（如 `gallery_callback`）而不污染工程级 `ProjectSymbolTable`。
+- **M1.7.2 结构化变量/表达式槽与单行逃生舱词法预检（`src/graph/v3/{value,expr_lexer,validation}.rs`、`src/code_gen/lower.rs`）**：
+  - 新增 `ParamValue::Var(String)` 与 `ParamValue::Op(Box<ParamExpr>)`（`Unary`/`Binary`/`Member`/`Index`）；
+  - 构建块级作用域符号表 `ScopeVars`（涵盖内置变量、共享变量、`bind_local`、前驱节点绑定与块参数），未声明 `Var` 仅报 `UNDECLARED_VAR` Warning，类型冲突报 `TYPE_MISMATCH` Error；
+  - 新增 `expr_lexer::validate_inline_expr_syntax`，在 `ParamValue::Expr` 与 `SharedVarDecl.init` 拦截 `#`、`{}`、非法 `[...]` 列表字面量、`.Destroy(`、多行与括号/引号失配。
+- **M1.7.3 宏降级扩展底座与 `wait_seconds` 探针宏（`src/code_gen/macro_expand.rs`、`src/graph/v3/{node,validation}.rs`、`src/code_gen/lower.rs`）**：
+  - 新增 `LoweringContext`、`MacroExpander`、`WaitSecondsExpander` 与 `MacroSpec`/`lookup_macro_spec("wait_seconds")`；
+  - 改造 `BlockLowerer` 实现续接切分（`continuation_tails` 栈、克隆 `visited_flow` 隔离兄弟分支、顺序多等待不重复尾链 `terminated_by_async_macro`、分支内 `return` 防穿透、跨 `Goto` 按需局部透传，以及 `ASYNC_MACRO_IN_LOOP` / `INVALID_ASYNC_MACRO_CONTEXT` 硬拦截）。
+- **M1.7.4 高质量黄金标准与 v3.0 权威 Schema（`tests/fixtures/v3_golden/`、`tests/v3_golden_snapshots.rs`、`docs/json_schema.md`）**：
+  - 使用 `bind_local`、`local_functions`、`ParamValue::Var`/`Op` 与纯 `Data` 连线重建 3 组核心黄金夹具并折叠修复 `P2-4`（`_state.NPCs.Count() > 0` 防越界守卫），4 组夹具总 `ParamValue::Expr` 降至 **0** 处（红线 ≤ 5）；
+  - 新增第 4 组黄金夹具 `snapshot4_wait_macro/main.{v3.json,golden.code}` 验证 `wait_seconds` 分支续接展开；
+  - 将 `docs/json_schema.md` 升级为 v3.0 权威 Schema 与 Tauri v2 IPC 契约文档；全量 `cargo test --offline`（281 lib + 16 integration = 297 passed）与 v3 Clippy（0 warnings）全过。
+
 ### 修复（v3 M1.6b：红队审计 1 P0 + 5 P1 基础阻塞与黄金快照运行语义）
 
 - **P0-1（外部/手写 `.code` 原文防清空，`src/project_v3.rs`）**：

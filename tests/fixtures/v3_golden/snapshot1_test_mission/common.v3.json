@@ -17,10 +17,53 @@
           "panel",
           "condition",
           "nextcheckpoint",
-          "maxduration"
+          "maxduration",
+          "duration"
         ],
         "body": {
           "nodes": [
+            {
+              "id": "gl_in",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "Inside"
+              },
+              "position": {
+                "x": 120.0,
+                "y": 100.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Var",
+                  "value": "zone"
+                }
+              },
+              "label": null,
+              "result_var": null,
+              "bind_local": false
+            },
+            {
+              "id": "gl_chk",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Condition",
+                "method": "Check"
+              },
+              "position": {
+                "x": 360.0,
+                "y": 100.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Var",
+                  "value": "condition"
+                }
+              },
+              "label": null,
+              "result_var": null,
+              "bind_local": false
+            },
             {
               "id": "gl_if",
               "kind": {
@@ -28,48 +71,67 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 140.0,
-                "y": 120.0
+                "x": 600.0,
+                "y": 100.0
               },
               "params": {
                 "cond": {
-                  "kind": "Expr",
-                  "value": "zone.Inside() & condition.Check()"
+                  "kind": "Op",
+                  "value": {
+                    "op_kind": "Binary",
+                    "op": "And",
+                    "left": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "gl_in",
+                        "port": "out_inside"
+                      }
+                    },
+                    "right": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "gl_chk",
+                        "port": "out_result"
+                      }
+                    }
+                  }
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_dur",
+              "id": "gl_dur_inc",
               "kind": {
                 "kind": "SetVar",
                 "target": "duration",
                 "op": "AddAssign"
               },
               "position": {
-                "x": 400.0,
-                "y": 120.0
+                "x": 840.0,
+                "y": 100.0
               },
               "params": {
                 "value": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "_timediff"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_col_ok",
+              "id": "gl_zcol_g",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Zone",
                 "method": "SetColor"
               },
               "position": {
-                "x": 660.0,
-                "y": 120.0
+                "x": 120.0,
+                "y": 240.0
               },
               "params": {
                 "alpha": {
@@ -101,55 +163,80 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "zone"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_gauge_ok",
+              "id": "gl_gauge_p",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetGaugeProgress"
               },
               "position": {
-                "x": 920.0,
-                "y": 120.0
+                "x": 360.0,
+                "y": 240.0
               },
               "params": {
                 "progress": {
-                  "kind": "Expr",
-                  "value": "duration / maxduration"
+                  "kind": "Op",
+                  "value": {
+                    "op_kind": "Binary",
+                    "op": "Div",
+                    "left": {
+                      "kind": "Var",
+                      "value": "duration"
+                    },
+                    "right": {
+                      "kind": "Var",
+                      "value": "maxduration"
+                    }
+                  }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "panel"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_if_dur",
+              "id": "gl_if_done",
               "kind": {
                 "kind": "If",
                 "elseif_count": 0
               },
               "position": {
-                "x": 1180.0,
-                "y": 120.0
+                "x": 600.0,
+                "y": 240.0
               },
               "params": {
                 "cond": {
-                  "kind": "Expr",
-                  "value": "duration >= maxduration"
+                  "kind": "Op",
+                  "value": {
+                    "op_kind": "Binary",
+                    "op": "Ge",
+                    "left": {
+                      "kind": "Var",
+                      "value": "duration"
+                    },
+                    "right": {
+                      "kind": "Var",
+                      "value": "maxduration"
+                    }
+                  }
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
               "id": "gl_goto",
@@ -159,12 +246,12 @@
                 "target_label": null
               },
               "position": {
-                "x": 140.0,
-                "y": 270.0
+                "x": 840.0,
+                "y": 240.0
               },
               "params": {
                 "label": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "nextcheckpoint"
                 },
                 "params": {
@@ -173,7 +260,7 @@
                     [
                       "lastzone",
                       {
-                        "kind": "Expr",
+                        "kind": "Var",
                         "value": "zone"
                       }
                     ]
@@ -181,18 +268,19 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_reset_dur",
+              "id": "gl_dur_rst",
               "kind": {
                 "kind": "SetVar",
                 "target": "duration",
                 "op": "Assign"
               },
               "position": {
-                "x": 400.0,
-                "y": 270.0
+                "x": 120.0,
+                "y": 380.0
               },
               "params": {
                 "value": {
@@ -204,18 +292,19 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_col_wait",
+              "id": "gl_zcol_r",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Zone",
                 "method": "SetColor"
               },
               "position": {
-                "x": 660.0,
-                "y": 270.0
+                "x": 360.0,
+                "y": 380.0
               },
               "params": {
                 "alpha": {
@@ -247,23 +336,24 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "zone"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "gl_gauge_reset",
+              "id": "gl_gauge_0",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "MissionPanel",
                 "method": "SetGaugeProgress"
               },
               "position": {
-                "x": 920.0,
-                "y": 270.0
+                "x": 600.0,
+                "y": 380.0
               },
               "params": {
                 "progress": {
@@ -274,72 +364,73 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "panel"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             }
           ],
           "edges": [
             {
-              "id": "gl_e_t",
+              "id": "gl_e1",
               "kind": "Flow",
               "from": {
                 "node": "gl_if",
                 "port": "out_true"
               },
               "to": {
-                "node": "gl_dur",
+                "node": "gl_dur_inc",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_ok_0",
+              "id": "gl_e2",
               "kind": "Flow",
               "from": {
-                "node": "gl_dur",
+                "node": "gl_dur_inc",
                 "port": "out_flow"
               },
               "to": {
-                "node": "gl_col_ok",
+                "node": "gl_zcol_g",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_ok_1",
+              "id": "gl_e3",
               "kind": "Flow",
               "from": {
-                "node": "gl_col_ok",
+                "node": "gl_zcol_g",
                 "port": "out_flow"
               },
               "to": {
-                "node": "gl_gauge_ok",
+                "node": "gl_gauge_p",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_ok_2",
+              "id": "gl_e4",
               "kind": "Flow",
               "from": {
-                "node": "gl_gauge_ok",
+                "node": "gl_gauge_p",
                 "port": "out_flow"
               },
               "to": {
-                "node": "gl_if_dur",
+                "node": "gl_if_done",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_e_done",
+              "id": "gl_e5",
               "kind": "Flow",
               "from": {
-                "node": "gl_if_dur",
+                "node": "gl_if_done",
                 "port": "out_true"
               },
               "to": {
@@ -349,40 +440,40 @@
               "waypoints": []
             },
             {
-              "id": "gl_e_f",
+              "id": "gl_e6",
               "kind": "Flow",
               "from": {
                 "node": "gl_if",
                 "port": "out_false"
               },
               "to": {
-                "node": "gl_reset_dur",
+                "node": "gl_dur_rst",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_rst_0",
+              "id": "gl_e7",
               "kind": "Flow",
               "from": {
-                "node": "gl_reset_dur",
+                "node": "gl_dur_rst",
                 "port": "out_flow"
               },
               "to": {
-                "node": "gl_col_wait",
+                "node": "gl_zcol_r",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "gl_rst_1",
+              "id": "gl_e8",
               "kind": "Flow",
               "from": {
-                "node": "gl_col_wait",
+                "node": "gl_zcol_r",
                 "port": "out_flow"
               },
               "to": {
-                "node": "gl_gauge_reset",
+                "node": "gl_gauge_0",
                 "port": "in_flow"
               },
               "waypoints": []
@@ -394,6 +485,8 @@
         "id": "fn_generic_travellistener",
         "name": "generic_travellistener",
         "params": [
+          "zone",
+          "violated",
           "nextcheckpoint",
           "nextparameters",
           "lastzone"
@@ -401,38 +494,105 @@
         "body": {
           "nodes": [
             {
-              "id": "tl_if",
+              "id": "gt_zin",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "Inside"
+              },
+              "position": {
+                "x": 120.0,
+                "y": 100.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Var",
+                  "value": "zone"
+                }
+              },
+              "label": null,
+              "result_var": null,
+              "bind_local": false
+            },
+            {
+              "id": "gt_lzin",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "Inside"
+              },
+              "position": {
+                "x": 360.0,
+                "y": 100.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Var",
+                  "value": "lastzone"
+                }
+              },
+              "label": null,
+              "result_var": null,
+              "bind_local": false
+            },
+            {
+              "id": "gt_if",
               "kind": {
                 "kind": "If",
                 "elseif_count": 1
               },
               "position": {
-                "x": 140.0,
-                "y": 360.0
+                "x": 600.0,
+                "y": 100.0
               },
               "params": {
                 "cond": {
-                  "kind": "Expr",
-                  "value": "zone.Inside() & !violated"
+                  "kind": "Op",
+                  "value": {
+                    "op_kind": "Binary",
+                    "op": "And",
+                    "left": {
+                      "kind": "Ref",
+                      "value": {
+                        "node": "gt_zin",
+                        "port": "out_inside"
+                      }
+                    },
+                    "right": {
+                      "kind": "Op",
+                      "value": {
+                        "op_kind": "Unary",
+                        "op": "Not",
+                        "operand": {
+                          "kind": "Var",
+                          "value": "violated"
+                        }
+                      }
+                    }
+                  }
                 },
                 "elseif_cond_0": {
-                  "kind": "Expr",
-                  "value": "lastzone.Inside()"
+                  "kind": "Ref",
+                  "value": {
+                    "node": "gt_lzin",
+                    "port": "out_inside"
+                  }
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_col",
+              "id": "gt_zcol",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Zone",
                 "method": "SetColor"
               },
               "position": {
-                "x": 400.0,
-                "y": 360.0
+                "x": 840.0,
+                "y": 100.0
               },
               "params": {
                 "alpha": {
@@ -464,27 +624,28 @@
                   }
                 },
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "zone"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_goto",
+              "id": "gt_goto",
               "kind": {
                 "kind": "Goto",
                 "thread_expr": "thread",
                 "target_label": null
               },
               "position": {
-                "x": 660.0,
-                "y": 360.0
+                "x": 120.0,
+                "y": 240.0
               },
               "params": {
                 "label": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "nextcheckpoint"
                 },
                 "params": {
@@ -493,7 +654,7 @@
                     [
                       "nextparameters",
                       {
-                        "kind": "Expr",
+                        "kind": "Var",
                         "value": "nextparameters"
                       }
                     ]
@@ -501,37 +662,39 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_if_v",
+              "id": "gt_if_vio",
               "kind": {
                 "kind": "If",
                 "elseif_count": 0
               },
               "position": {
-                "x": 920.0,
-                "y": 360.0
+                "x": 360.0,
+                "y": 240.0
               },
               "params": {
                 "cond": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "violated"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_rst_v",
+              "id": "gt_vio_false",
               "kind": {
                 "kind": "SetVar",
                 "target": "violated",
                 "op": "Assign"
               },
               "position": {
-                "x": 1180.0,
-                "y": 360.0
+                "x": 600.0,
+                "y": 240.0
               },
               "params": {
                 "value": {
@@ -543,22 +706,23 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_z_on",
+              "id": "gt_zvis_t",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Zone",
                 "method": "SetVisible"
               },
               "position": {
-                "x": 140.0,
-                "y": 510.0
+                "x": 840.0,
+                "y": 240.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "zone"
                 },
                 "visible": {
@@ -570,22 +734,23 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
-              "id": "tl_lz_off",
+              "id": "gt_lzvis_f",
               "kind": {
                 "kind": "MethodCall",
                 "object_type": "Zone",
                 "method": "SetVisible"
               },
               "position": {
-                "x": 400.0,
-                "y": 510.0
+                "x": 120.0,
+                "y": 380.0
               },
               "params": {
                 "target": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "lastzone"
                 },
                 "visible": {
@@ -597,84 +762,85 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             }
           ],
           "edges": [
             {
-              "id": "tl_e1",
+              "id": "gt_e1",
               "kind": "Flow",
               "from": {
-                "node": "tl_if",
+                "node": "gt_if",
                 "port": "out_true"
               },
               "to": {
-                "node": "tl_col",
+                "node": "gt_zcol",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "tl_e2",
+              "id": "gt_e2",
               "kind": "Flow",
               "from": {
-                "node": "tl_col",
+                "node": "gt_zcol",
                 "port": "out_flow"
               },
               "to": {
-                "node": "tl_goto",
+                "node": "gt_goto",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "tl_e3",
+              "id": "gt_e3",
               "kind": "Flow",
               "from": {
-                "node": "tl_if",
+                "node": "gt_if",
                 "port": "elseif_0"
               },
               "to": {
-                "node": "tl_if_v",
+                "node": "gt_if_vio",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "tl_e4",
+              "id": "gt_e4",
               "kind": "Flow",
               "from": {
-                "node": "tl_if_v",
+                "node": "gt_if_vio",
                 "port": "out_true"
               },
               "to": {
-                "node": "tl_rst_v",
+                "node": "gt_vio_false",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "tl_rec_0",
+              "id": "gt_e5",
               "kind": "Flow",
               "from": {
-                "node": "tl_rst_v",
+                "node": "gt_vio_false",
                 "port": "out_flow"
               },
               "to": {
-                "node": "tl_z_on",
+                "node": "gt_zvis_t",
                 "port": "in_flow"
               },
               "waypoints": []
             },
             {
-              "id": "tl_rec_1",
+              "id": "gt_e6",
               "kind": "Flow",
               "from": {
-                "node": "tl_z_on",
+                "node": "gt_zvis_t",
                 "port": "out_flow"
               },
               "to": {
-                "node": "tl_lz_off",
+                "node": "gt_lzvis_f",
                 "port": "in_flow"
               },
               "waypoints": []
@@ -686,32 +852,33 @@
         "id": "fn_wait_listener",
         "name": "wait_listener",
         "params": [
+          "elapsed",
           "duration",
-          "thread",
           "nextcheckpoint",
           "zone"
         ],
         "body": {
           "nodes": [
             {
-              "id": "wl_add",
+              "id": "wl_inc",
               "kind": {
                 "kind": "SetVar",
                 "target": "elapsed",
                 "op": "AddAssign"
               },
               "position": {
-                "x": 140.0,
-                "y": 600.0
+                "x": 120.0,
+                "y": 100.0
               },
               "params": {
                 "value": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "_timediff"
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
               "id": "wl_if",
@@ -720,17 +887,29 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 400.0,
-                "y": 600.0
+                "x": 360.0,
+                "y": 100.0
               },
               "params": {
                 "cond": {
-                  "kind": "Expr",
-                  "value": "elapsed >= duration"
+                  "kind": "Op",
+                  "value": {
+                    "op_kind": "Binary",
+                    "op": "Ge",
+                    "left": {
+                      "kind": "Var",
+                      "value": "elapsed"
+                    },
+                    "right": {
+                      "kind": "Var",
+                      "value": "duration"
+                    }
+                  }
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             },
             {
               "id": "wl_goto",
@@ -740,12 +919,12 @@
                 "target_label": null
               },
               "position": {
-                "x": 660.0,
-                "y": 600.0
+                "x": 600.0,
+                "y": 100.0
               },
               "params": {
                 "label": {
-                  "kind": "Expr",
+                  "kind": "Var",
                   "value": "nextcheckpoint"
                 },
                 "params": {
@@ -754,7 +933,7 @@
                     [
                       "lastzone",
                       {
-                        "kind": "Expr",
+                        "kind": "Var",
                         "value": "zone"
                       }
                     ]
@@ -762,7 +941,8 @@
                 }
               },
               "label": null,
-              "result_var": null
+              "result_var": null,
+              "bind_local": false
             }
           ],
           "edges": [
@@ -770,7 +950,7 @@
               "id": "wl_e1",
               "kind": "Flow",
               "from": {
-                "node": "wl_add",
+                "node": "wl_inc",
                 "port": "out_flow"
               },
               "to": {
@@ -798,10 +978,12 @@
     ],
     "listeners": []
   },
-  "meta": {},
+  "meta": {
+    "suite": "snapshot1_test_mission"
+  },
   "viewport": {
-    "x": 0.0,
-    "y": 0.0,
+    "x": 80.0,
+    "y": 40.0,
     "zoom": 1.0
   }
 }

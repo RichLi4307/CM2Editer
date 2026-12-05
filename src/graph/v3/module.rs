@@ -186,6 +186,9 @@ pub struct PhaseBlock {
     /// 阶段局部嵌套监听器（切换 `Goto` 时随阶段上下文自动清理）
     #[serde(default)]
     pub local_listeners: Vec<ListenerBlock>,
+    /// 阶段局部嵌套函数/回调标签（如 `CreateGallery` 回调，不暴露到工程全局函数表）
+    #[serde(default)]
+    pub local_functions: Vec<FunctionBlock>,
 }
 
 /// 一等公民任务状态机容器（编译为顶层主线程及嵌套子阶段标签）

@@ -290,6 +290,9 @@ pub struct Node {
     /// 若非空且节点产生结果，将语句结果赋值给该局部变量名
     #[serde(default)]
     pub result_var: Option<String>,
+    /// 若为真且节点为带控制流的调用，生成 `Local("<result_var>", expr)` 强制绑定在当前局部作用域
+    #[serde(default)]
+    pub bind_local: bool,
 }
 
 impl Node {
@@ -302,6 +305,7 @@ impl Node {
             params: BTreeMap::new(),
             label: None,
             result_var: None,
+            bind_local: false,
         }
     }
 
@@ -335,8 +339,17 @@ impl Node {
                 PortSpec::flow("in_flow"),
                 PortSpec::data("iter", PortType::List, false),
             ],
-            NodeKind::Break | NodeKind::RawCode { .. } | NodeKind::Macro { .. } => {
+            NodeKind::Break | NodeKind::RawCode { .. } => {
                 vec![PortSpec::flow("in_flow")]
+            }
+            NodeKind::Macro { macro_id } => {
+                let mut ports = vec![PortSpec::flow("in_flow")];
+                if let Some(spec) = lookup_macro_spec(macro_id) {
+                    for p in spec.params {
+                        ports.push(PortSpec::data(p.name, p.port_type, p.required));
+                    }
+                }
+                ports
             }
             NodeKind::Return { has_value } => {
                 let mut ports = vec![PortSpec::flow("in_flow")];
@@ -635,4 +648,45 @@ fn method_call_output_ports(
         }
     }
     ports
+}
+
+/// 宏节点静态参数规格
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacroParamSpec {
+    /// 参数名称（也是端口名与 `node.params` 键）
+    pub name: &'static str,
+    /// 参数端口类型
+    pub port_type: PortType,
+    /// 是否必填
+    pub required: bool,
+}
+
+/// 宏节点静态元信息规格
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacroSpec {
+    /// 对应 `NodeKind::Macro { macro_id }`
+    pub id: &'static str,
+    /// 是否为异步续接拆分型宏（需要 `thread.Goto` 续接切分，不允许在循环/函数/监听器中使用）
+    pub is_async_continuation: bool,
+    /// 输入参数清单
+    pub params: &'static [MacroParamSpec],
+}
+
+/// 按 `macro_id` 查找内置宏静态规格
+pub fn lookup_macro_spec(macro_id: &str) -> Option<&'static MacroSpec> {
+    static WAIT_SECONDS_PARAMS: &[MacroParamSpec] = &[MacroParamSpec {
+        name: "seconds",
+        port_type: PortType::Number,
+        required: true,
+    }];
+    static WAIT_SECONDS_SPEC: MacroSpec = MacroSpec {
+        id: "wait_seconds",
+        is_async_continuation: true,
+        params: WAIT_SECONDS_PARAMS,
+    };
+
+    match macro_id {
+        "wait_seconds" => Some(&WAIT_SECONDS_SPEC),
+        _ => None,
+    }
 }

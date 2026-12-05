@@ -1,14 +1,15 @@
-Global("notice_panel", CreateMissionPanel())
+v_n_np_init_out_panel = CreateMissionPanel()
+Global("notice_panel", v_n_np_init_out_panel)
 hud_thread = CreateThread("hud_main")
 npc_thread = CreateThread("npc_patrol")
 hud_evt_listener = CreateEventListener("on_notice_event", "hud_notice")
 
 hud_main:
 	Local("thread", _this)
-	Local("hud", CreateMissionPanel())
-	Local("banner", CreateText())
 	Local("timer", 0)
 	thread.Goto("intro")
+	Local("hud", CreateMissionPanel())
+	Local("banner", CreateText())
 	banner.SetSize(38)
 	banner.SetAnchor(0.5, 0.85)
 	hud.SetVisible(true)
@@ -36,7 +37,8 @@ hud_main:
 			else
 				hud.SetText("Clear")
 				timer = 0
-			Log(_state.NPCs[0].SeesPlayer)
+			if _state.NPCs.Count() > 0
+				Log(_state.NPCs[0].SeesPlayer)
 	complete:
 		hud.SetText("Inspection Complete")
 		hud.SetGaugeProgress(1)

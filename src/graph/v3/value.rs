@@ -90,7 +90,97 @@ impl PortType {
     }
 }
 
-/// 统一三态参数值（常量 / Data 连线引用 / 内联 `.code` 表达式逃生舱）
+/// 结构化一元运算符（`ParamValue::Op` 专用）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParamUnaryOp {
+    /// 逻辑非 `!`
+    Not,
+    /// 一元正号 `+`
+    Plus,
+    /// 一元负号 `-`
+    Neg,
+}
+
+/// 结构化二元运算符（完整覆盖官方 `.code` 14 级常用二元运算）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParamBinaryOp {
+    /// 幂运算 `**`
+    Pow,
+    /// 乘法 `*`
+    Mul,
+    /// 常规除法 `/`
+    Div,
+    /// 整数向下取整除法 `//`
+    FloorDiv,
+    /// 取模 `%`
+    Mod,
+    /// 加法/拼接 `+`
+    Add,
+    /// 减法 `-`
+    Sub,
+    /// 成员检查 `in`
+    In,
+    /// `<`
+    Lt,
+    /// `<=`
+    Le,
+    /// `>`
+    Gt,
+    /// `>=`
+    Ge,
+    /// `==`
+    Eq,
+    /// `!=`
+    Ne,
+    /// 非短路与 `&`
+    And,
+    /// 异或 `^`
+    Xor,
+    /// 非短路或 `|`
+    Or,
+    /// 短路与 `&&`
+    ShortAnd,
+    /// 短路或 `||`
+    ShortOr,
+}
+
+/// 面向积木表单的轻量结构化表达式槽位（复用 `ParamValue` 作为子操作数）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op_kind")]
+pub enum ParamExpr {
+    /// 一元运算
+    Unary {
+        /// 运算符
+        op: ParamUnaryOp,
+        /// 操作数
+        operand: ParamValue,
+    },
+    /// 二元运算
+    Binary {
+        /// 运算符
+        op: ParamBinaryOp,
+        /// 左操作数
+        left: ParamValue,
+        /// 右操作数
+        right: ParamValue,
+    },
+    /// `List`/字典成员属性访问 `target.field`（禁用于对象无参方法，方法必须走 `MethodCall`）
+    Member {
+        /// 目标表达式
+        target: ParamValue,
+        /// 成员字段名
+        field: String,
+    },
+    /// 数组/字典下标访问 `target[key]`
+    Index {
+        /// 目标表达式
+        target: ParamValue,
+        /// 索引/键表达式
+        key: ParamValue,
+    },
+}
+
+/// 统一三态/多态参数值（常量 / 连线引用 / 变量点选 / 结构化表达式 / 逃生舱）
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum ParamValue {
@@ -104,7 +194,11 @@ pub enum ParamValue {
         /// 上游输出端口 ID
         port: String,
     },
-    /// 内联 `.code` 原生表达式逃生舱（经 `CodeExpr::RawExpr` 发射）
+    /// 显式点选当前作用域已命名变量（如 `subtitles`、`zone`、`timer`、`data`）
+    Var(String),
+    /// 面向积木的轻量结构化表达式（Unary / Binary / Member / Index）
+    Op(Box<ParamExpr>),
+    /// 内联 `.code` 原生表达式专家逃生舱（经 `CodeExpr::RawExpr` 发射）
     Expr(String),
     /// 强类型编译期字面常量
     Literal(ApiDefaultValue),
@@ -123,7 +217,35 @@ impl ParamValue {
         }
     }
 
-    /// 构造内联 `.code` 表达式参数
+    /// 构造作用域变量引用参数
+    pub fn var(name: &str) -> Self {
+        Self::Var(name.to_string())
+    }
+
+    /// 构造一元结构化表达式参数
+    pub fn unary(op: ParamUnaryOp, operand: ParamValue) -> Self {
+        Self::Op(Box::new(ParamExpr::Unary { op, operand }))
+    }
+
+    /// 构造二元结构化表达式参数
+    pub fn binary(op: ParamBinaryOp, left: ParamValue, right: ParamValue) -> Self {
+        Self::Op(Box::new(ParamExpr::Binary { op, left, right }))
+    }
+
+    /// 构造 `List` 成员属性访问参数 `target.field`
+    pub fn member(target: ParamValue, field: &str) -> Self {
+        Self::Op(Box::new(ParamExpr::Member {
+            target,
+            field: field.to_string(),
+        }))
+    }
+
+    /// 构造下标访问参数 `target[key]`
+    pub fn index(target: ParamValue, key: ParamValue) -> Self {
+        Self::Op(Box::new(ParamExpr::Index { target, key }))
+    }
+
+    /// 构造内联 `.code` 表达式逃生舱参数
     pub fn expr(raw: &str) -> Self {
         Self::Expr(raw.to_string())
     }

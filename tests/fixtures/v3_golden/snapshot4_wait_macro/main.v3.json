@@ -1,0 +1,396 @@
+{
+  "version": "3.0",
+  "module": {
+    "id": "mod_wait_macro",
+    "name": "main",
+    "init": {
+      "nodes": [],
+      "edges": []
+    },
+    "flows": [
+      {
+        "id": "flow_wait_demo",
+        "name": "wait_demo",
+        "var_name": "wait_thread",
+        "auto_start": true,
+        "shared_vars": [
+          {
+            "name": "need_delay",
+            "init": {
+              "kind": "Literal",
+              "value": {
+                "kind": "Bool",
+                "value": true
+              }
+            }
+          }
+        ],
+        "init_body": {
+          "nodes": [
+            {
+              "id": "hi_hud",
+              "kind": {
+                "kind": "ApiCall",
+                "api_id": "create_mission_panel"
+              },
+              "position": {
+                "x": 120.0,
+                "y": 100.0
+              },
+              "params": {},
+              "label": null,
+              "result_var": "hud",
+              "bind_local": true
+            },
+            {
+              "id": "hi_vis",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "MissionPanel",
+                "method": "SetVisible"
+              },
+              "position": {
+                "x": 360.0,
+                "y": 100.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Var",
+                  "value": "hud"
+                },
+                "visible": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": true
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null,
+              "bind_local": false
+            }
+          ],
+          "edges": [
+            {
+              "id": "hi_e_0",
+              "kind": "Flow",
+              "from": {
+                "node": "hi_hud",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "hi_vis",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            }
+          ]
+        },
+        "local_listeners": [],
+        "phases": [
+          {
+            "id": "p_stage1",
+            "name": "stage1",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "s1_msg",
+                  "kind": {
+                    "kind": "SetVar",
+                    "target": "banner_msg",
+                    "op": "Assign"
+                  },
+                  "position": {
+                    "x": 120.0,
+                    "y": 100.0
+                  },
+                  "params": {
+                    "value": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Resumed after wait"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_if",
+                  "kind": {
+                    "kind": "If",
+                    "elseif_count": 0
+                  },
+                  "position": {
+                    "x": 360.0,
+                    "y": 100.0
+                  },
+                  "params": {
+                    "cond": {
+                      "kind": "Var",
+                      "value": "need_delay"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_hold",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetText"
+                  },
+                  "position": {
+                    "x": 600.0,
+                    "y": 100.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Var",
+                      "value": "hud"
+                    },
+                    "text": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Holding position..."
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_wait",
+                  "kind": {
+                    "kind": "Macro",
+                    "macro_id": "wait_seconds"
+                  },
+                  "position": {
+                    "x": 840.0,
+                    "y": 100.0
+                  },
+                  "params": {
+                    "seconds": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Number",
+                        "value": 1.5
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_resume",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetText"
+                  },
+                  "position": {
+                    "x": 120.0,
+                    "y": 240.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Var",
+                      "value": "hud"
+                    },
+                    "text": {
+                      "kind": "Var",
+                      "value": "banner_msg"
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_fast",
+                  "kind": {
+                    "kind": "ApiCall",
+                    "api_id": "log"
+                  },
+                  "position": {
+                    "x": 360.0,
+                    "y": 240.0
+                  },
+                  "params": {
+                    "output": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "String",
+                        "value": "Instant path"
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                },
+                {
+                  "id": "s1_goto",
+                  "kind": {
+                    "kind": "Goto",
+                    "thread_expr": "thread",
+                    "target_label": "done"
+                  },
+                  "position": {
+                    "x": 600.0,
+                    "y": 240.0
+                  },
+                  "params": {},
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                }
+              ],
+              "edges": [
+                {
+                  "id": "s1_e1",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_msg",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s1_if",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_e2",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_if",
+                    "port": "out_true"
+                  },
+                  "to": {
+                    "node": "s1_hold",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_e3",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_hold",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s1_wait",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_e4",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_wait",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "s1_resume",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_e5",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_if",
+                    "port": "out_false"
+                  },
+                  "to": {
+                    "node": "s1_fast",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "s1_e6",
+                  "kind": "Flow",
+                  "from": {
+                    "node": "s1_if",
+                    "port": "out_next"
+                  },
+                  "to": {
+                    "node": "s1_goto",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                }
+              ]
+            },
+            "local_listeners": [],
+            "local_functions": []
+          },
+          {
+            "id": "p_done",
+            "name": "done",
+            "params": [],
+            "body": {
+              "nodes": [
+                {
+                  "id": "dn_vis",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "MissionPanel",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 120.0,
+                    "y": 100.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Var",
+                      "value": "hud"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": false
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null,
+                  "bind_local": false
+                }
+              ],
+              "edges": []
+            },
+            "local_listeners": [],
+            "local_functions": []
+          }
+        ]
+      }
+    ],
+    "functions": [],
+    "listeners": []
+  },
+  "meta": {
+    "suite": "snapshot4_wait_macro"
+  },
+  "viewport": {
+    "x": 80.0,
+    "y": 40.0,
+    "zoom": 1.0
+  }
+}

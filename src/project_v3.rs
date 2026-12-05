@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::api::catalog::ApiCatalog;
-use crate::code_gen::compile_module_with_symbols;
+use crate::code_gen::{CodeEmitter, compile_module_with_symbols, lower_module_to_ast};
 use crate::error::{FlowError, Result};
 use crate::graph::v3::{
     GraphValidator, MissionModule, ProjectSymbolTable, ValidationIssue, ValidationReport,
@@ -555,12 +555,14 @@ impl ProjectV3 {
             )));
         };
 
-        let candidate_refs: Vec<&MissionModule> = self
+        let mut candidate_refs: Vec<&MissionModule> = self
             .modules
             .iter()
             .enumerate()
-            .map(|(i, m)| if i == idx { &module } else { &m.document.module })
+            .filter_map(|(i, m)| (i != idx).then_some(&m.document.module))
             .collect();
+        // 当前编辑模块必须置于末尾，确保与排在更前的模块重名时由自己认领冲突错误
+        candidate_refs.push(&module);
         let (symbols, sym_issues) = ProjectSymbolTable::from_modules(&candidate_refs);
         let mut report = GraphValidator::validate_module_with_symbols(&module, catalog, &symbols);
         for issue in sym_issues {
@@ -572,7 +574,8 @@ impl ProjectV3 {
             return Err(format_report_errors(&report));
         }
 
-        let compiled = compile_module_with_symbols(&module, catalog, &symbols)?;
+        let ast = lower_module_to_ast(&module, catalog)?;
+        let compiled = CodeEmitter::emit(&ast);
 
         let file = &mut self.modules[idx];
         file.document.module = module;
@@ -605,7 +608,24 @@ fn normalize_path_for_prefix_check(path: &Path) -> Result<PathBuf> {
         std::env::current_dir()?.join(path)
     };
 
-    let mut existing = abs;
+    // 先词法折叠 `.` / `..`，避免 `nonexistent/../..` 阻塞回溯已有父目录
+    let mut folded = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(
+                    folded.components().next_back(),
+                    None | Some(Component::Prefix(_) | Component::RootDir)
+                ) {
+                    folded.pop();
+                }
+            }
+            other => folded.push(other),
+        }
+    }
+
+    let mut existing = folded;
     let mut tail = Vec::new();
     while !existing.exists() {
         let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
@@ -624,13 +644,7 @@ fn normalize_path_for_prefix_check(path: &Path) -> Result<PathBuf> {
     };
 
     for comp in tail.into_iter().rev() {
-        match comp.to_str() {
-            Some(".") => {}
-            Some("..") => {
-                base.pop();
-            }
-            _ => base.push(comp),
-        }
+        base.push(comp);
     }
     Ok(base)
 }
@@ -1277,5 +1291,63 @@ mod tests {
         assert_eq!(reopened.modules.len(), 1);
         assert!(reopened.get_module("main").is_some());
         assert!(reopened.get_module("MAIN").is_some());
+    }
+
+    #[test]
+    fn test_p1_a_update_earlier_module_catches_cross_file_collision() {
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p1_a_collision");
+        let Ok(mut proj) = ProjectV3::create(&temp.path, "CrossFileProj") else {
+            panic!("create failed");
+        };
+        if let Err(e) = proj.add_module("common") {
+            panic!("add_module(common) failed: {e}");
+        }
+        // common 字母序排在 main 前面
+        assert_eq!(proj.modules[0].name, "common");
+        assert_eq!(proj.modules[1].name, "main");
+
+        let main_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            functions: vec![FunctionBlock {
+                id: "fn_m".to_string(),
+                name: "shared_fn".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            ..MissionModule::default()
+        };
+        if let Err(e) = proj.update_module_graph("main", main_mod, ViewportV3::default(), catalog)
+        {
+            panic!("update main failed: {e}");
+        }
+
+        // 编辑字母序在前的 common 加入同名 shared_fn：必须报错拦截，且不能篡改 common
+        let colliding_common = MissionModule {
+            id: "mod_common".to_string(),
+            name: "common".to_string(),
+            functions: vec![FunctionBlock {
+                id: "fn_c".to_string(),
+                name: "shared_fn".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            ..MissionModule::default()
+        };
+        assert!(
+            proj.update_module_graph("common", colliding_common, ViewportV3::default(), catalog)
+                .is_err()
+        );
+        assert!(
+            proj.get_module("common")
+                .is_some_and(|m| m.document.module.functions.is_empty())
+        );
+
+        // P2-3: 不存在中间目录再 `..` 回到工程目录内部时同样拦截 export
+        assert!(
+            proj.export(&proj.root.join("missing_sub").join("..").join("dist"), catalog)
+                .is_err()
+        );
     }
 }

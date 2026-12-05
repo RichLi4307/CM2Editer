@@ -1,0 +1,28 @@
+wait_thread = CreateThread("wait_demo")
+
+wait_demo:
+	Local("thread", _this)
+	Local("need_delay", true)
+	thread.Goto("stage1")
+	Local("hud", CreateMissionPanel())
+	hud.SetVisible(true)
+	stage1:
+		banner_msg = "Resumed after wait"
+		if need_delay
+			hud.SetText("Holding position...")
+			Local("__cm2_wait_t_1", 0)
+			Local("__cm2_wait_h_1", CreateListenerLocal("__cm2_wait_l_1"))
+			return
+		else
+			Log("Instant path")
+		thread.Goto("done")
+		__cm2_wait_l_1:
+			__cm2_wait_t_1 += _timediff
+			if __cm2_wait_t_1 >= 1.5
+				__cm2_wait_h_1 = null
+				thread.Goto("__cm2_wait_next_1", banner_msg=banner_msg)
+	__cm2_wait_next_1:
+		hud.SetText(banner_msg)
+		thread.Goto("done")
+	done:
+		hud.SetVisible(false)

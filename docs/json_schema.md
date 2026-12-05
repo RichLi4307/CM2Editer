@@ -1,377 +1,184 @@
-# CM2Editer JSON Schema（新架构 v2.0）
+# CM2Editer JSON v3.0 权威 Schema 与 Tauri v2 IPC 契约
 
-> 本文档定义新架构下 `.code.json` 文件的序列化格式。
-> 新架构以 **容器（ThreadContainer / LabelContainer / ListenerContainer）** 为骨架，替代旧版的扁平 `nodes + edges + labels` 模型。
-> 旧版 v1.x 已归档：`docs/archive/json_schema.md`（将在新架构实现后补充迁移说明）。
+> **状态**：v3.0 权威契约（M1.7.4 定稿）。  
+> **对应源码**：[src/serializer/v3.rs](file:///c:/Workshop/CODE/CM2Editer/src/serializer/v3.rs)、[src/graph/v3/](file:///c:/Workshop/CODE/CM2Editer/src/graph/v3/mod.rs)、[src/project_v3.rs](file:///c:/Workshop/CODE/CM2Editer/src/project_v3.rs)、[src/error.rs](file:///c:/Workshop/CODE/CM2Editer/src/error.rs)。  
+> **兼容性红线**：本契约固定 `version: "3.0"`，严格**不兼容**已封存的 v1.x / v2.0 格式；读取非 `"3.0"` 文档时一律返回 `FlowError::VersionMismatch`。
 
 ---
 
-## 版本声明
+## 1. 工程目录布局与 `.code` 手写保护
+
+```text
+MyMission/
+├── meta.json                    # 对游戏加载器可选；含双形态 title/description 与 settings
+├── main.code                    # 由主模块编译输出，或外部手写 .code（合并入全局命名空间）
+├── common.code                  # 可选：公共函数/监听器模板模块
+├── Images/                      # 可选：图片等静态资源（export 时原样保留）
+└── .cm2editor/                  # 编辑器内部工程目录（*.code.json；export 时必须排除）
+    ├── main.code.json           # 对应 main.code 的 GraphDocumentV3
+    └── common.code.json         # 对应 common.code 的 GraphDocumentV3
+```
+
+### 1.1 `ProjectV3` 关键语义
+
+- **`meta.json` 可选性与双形态本地化文本**：
+  - 未包含 `meta.json` 的工程加载后 `meta == None`，保存时不会凭空生成 `meta.json`；
+  - 存在时解析为 `MissionMetaV3`：
+    - `title: Option<LocalizedText>`、`description: Option<LocalizedText>` 同时支持单字符串（`Plain(String)`，例如 `"My Mod"`）与多语言对象（`Map(BTreeMap<String, String>)`，例如 `{ "En": "...", "Sc": "..." }`）；
+    - `settings: Vec<SettingV3>`（`Boolean` / `Number` / `String` / `Options` 配置项）；
+    - `extra: BTreeMap<String, serde_json::Value>` 通过 `#[serde(flatten)]` 透传未知字段。
+- **`code_text_dirty` 防覆盖红线**：
+  - `open()` 对存在 `.code.json` 的模块执行“图编译输出与磁盘 `.code` 文本”逐模块独立对比；若磁盘文件被外部手写修改，标记 `code_text_dirty = true`；
+  - 对无 `.code.json` 的纯手写 `.code` 文件，仅载入原文与标注 `code_text_dirty = true`，**严禁**生成空 `.code.json` 或在保存时覆盖未图化的手写原文。
+- **导出安全边界 (`export`)**：
+  - 严格拒绝指向工作区内部的导出路径（lexical `.`/`..` 折叠 + 祖先规范化校验），防止自覆盖或删除源码；
+  - 导出时拷贝工程 `.code` 与 `Images/` 等资源，**自动排除 `.cm2editor/`**。
+
+---
+
+## 2. 单文件图文档 `GraphDocumentV3`
+
+每个 `.cm2editor/<stem>.code.json` 对应一个 `GraphDocumentV3`：
 
 ```json
 {
-  "version": "2.0"
+  "version": "3.0",
+  "module": { ... },
+  "meta": { "suite": "snapshot4_wait_macro" },
+  "viewport": { "x": 80.0, "y": 40.0, "zoom": 1.0 }
 }
 ```
 
-- v2.0 与 v1.x **不兼容**。
-- 旧版工程需通过迁移脚本转换到 v2.0。
+| 字段 | Rust 类型 | 说明 |
+|---|---|---|
+| `version` | `String` | 固定为 `"3.0"`（`GRAPH_VERSION_V3`）；缺失或为其他版本返回 `FlowError::VersionMismatch` |
+| `module` | `MissionModule` | 模块核心 AST/图结构 |
+| `meta` | `serde_json::Value` | 透传扩展元数据（默认 `{}`，不参与编译与校验） |
+| `viewport` | `ViewportV3` | 画布视口 `{ x: f32, y: f32, zoom: f32 }`（默认 `{ x: 0.0, y: 0.0, zoom: 1.0 }`） |
 
 ---
 
-## 顶层结构
+## 3. 模块与执行容器 (`MissionModule`)
+
+`MissionModule` 与 `.code` 官方脚本结构严格一一对应：
 
 ```json
 {
-  "version": "2.0",
-  "meta": {
-    "name": "mission",
-    "created_at": "2026-07-13T00:00:00Z",
-    "author": "..."
-  },
-  "threads": [
-    {
-      "id": "thread-1",
-      "name": "main",
-      "variable_name": "var_main_thread",
-      "auto_start": true,
-      "labels": [...],
-      "listeners": [],
-      "position": {"x": 0, "y": 0}
-    }
-  ],
-  "viewport": {
-    "x": 0,
-    "y": 0,
-    "zoom": 1.0
+  "id": "mod_wait_macro",
+  "name": "main",
+  "init": { "nodes": [], "edges": [] },
+  "flows": [ ... ],
+  "functions": [ ... ],
+  "listeners": [ ... ]
+}
+```
+
+| 容器 | 关键字段 | 编译期 `.code` 语义 |
+|---|---|---|
+| `MissionModule` | `id`, `name`, `init: BlockGraph`, `flows`, `functions`, `listeners` | `init` 编译为 0 缩进顶层语句；`flows` 生成 `var_name = CreateThread("name")`（若 `auto_start`）与状态机标签 |
+| `MissionFlow` | `id`, `name`, `var_name`, `auto_start`, `shared_vars: Vec<SharedVarDecl>`, `init_body: BlockGraph`, `local_listeners: Vec<ListenerBlock>`, `phases: Vec<PhaseBlock>` | 主标签首行自动注入 `Local("thread", _this)`；每个 `shared_vars` 注入 `Local("<name>", init)`；若存在 `phases` 且 `init_body` 并非全分支 `thread.Goto`，前置默认首跳 `thread.Goto("<first_phase>")` |
+| `SharedVarDecl` | `name: String`, `init: ParamValue` | 跨阶段共享变量声明（编译在主标签 `Local("thread", _this)` 之后、`init_body` 之前） |
+| `PhaseBlock` | `id`, `name`, `params: Vec<String>`, `body: BlockGraph`, `local_listeners: Vec<ListenerBlock>`, `local_functions: Vec<FunctionBlock>` | 状态机阶段子标签；`local_functions` 作用域限定于当前阶段，**不**注入 `ProjectSymbolTable` 全局符号表 |
+| `FunctionBlock` | `id`, `name`, `params: Vec<String>`, `body: BlockGraph` | 独立函数/通用回调标签，不生成 `CreateThread`，不注入 `Local("thread", _this)` |
+| `ListenerBlock` | `id`, `name`, `kind: SpawnListenerKind`, `event_name: Option<String>`, `auto_spawn: bool`, `var_name: Option<String>`, `params: Vec<String>`, `body: BlockGraph` | 每帧监听器或事件监听器（`Listener` / `LocalListener` / `EventListener` / `EventListenerLocal`） |
+
+---
+
+## 4. `BlockGraph`、`Node`、`NodeKind` 与 `Edge`
+
+### 4.1 `BlockGraph` 与 `Edge`
+
+- `BlockGraph`：`{ "nodes": Vec<Node>, "edges": Vec<Edge> }`
+- `Edge`：`{ "id": String, "kind": "Flow" | "Data", "from": { "node": String, "port": String }, "to": { "node": String, "port": String } }`
+  - `Flow` 边连接控制流输出端口与下游节点的 `in_flow`；
+  - `Data` 边连接上游数据输出端口与下游数据输入端口；也可直接在节点 `params` 中使用 `ParamValue::Ref`。
+
+### 4.2 `Node`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | `String` | 块内唯一节点 ID |
+| `kind` | `NodeKind` | 极简核心原语标签枚举（`#[serde(tag = "kind")]`） |
+| `position` | `Vec2` | `{ x: f32, y: f32 }` 画布坐标（不参与编译） |
+| `result_var` | `Option<String>` | 可选绑定变量名（未设但在下游被引用时编译器生成临时变量） |
+| `bind_local` | `bool` | 默认 `false`；为 `true` 且 `result_var` 非空时，流式调用编译为 `Local("<result_var>", expr)` 以阻断向上透写 |
+| `params` | `BTreeMap<String, ParamValue>` | 按端口名有序存储的静态参数 / 变量点选 / 结构化表达式 / 逃生舱映射 |
+
+### 4.3 `NodeKind` 全集（`#[serde(tag = "kind")]`）
+
+| `kind` 标签 | 额外字段 | 端口与语义 |
+|---|---|---|
+| `"If"` | `elseif_count: usize` | 输入 `cond` / `elseif_cond_<i>`；控制流输出 `out_true`、`elseif_<i>`、`out_false`、显式 `out_next` |
+| `"While"` | — | 输入 `cond`；控制流输出 `out_body`、`out_next` |
+| `"For"` | `var: String` | 输入 `iter`；控制流输出 `out_body`、`out_next` |
+| `"Break"` | — | 仅 `in_flow`（必须在循环内，循环外产生 `BREAK_OUTSIDE_LOOP` 警告） |
+| `"Return"` | `has_value: bool` | 可选输入 `value`，发射 `return` / `return expr` |
+| `"Goto"` | `thread_expr: Option<String>`, `target_label: Option<String>` | `thread`、`label`、`args`、`params`；保留 `out_flow`（`Goto` 下一帧生效，不立刻中断当前块） |
+| `"SetVar"` | `target: String`, `op: AssignOp` | `Assign` (`=`), `AddAssign` (`+=`), `SubAssign` (`-=`), `MulAssign` (`*=`), `DivAssign` (`/=`) |
+| `"GlobalVar"` | `name: String`, `is_write: bool` | `Global("name"[, value])` |
+| `"LocalVar"` | `name: String`, `is_write: bool` | `Local("name"[, value])` |
+| `"ApiCall"` | `api_id: String` | 由 `ApiCatalog` 动态决定 `in_flow`/`out_flow` 与强类型端口、`ArgStyle` |
+| `"MethodCall"` | `object_type: Option<String>`, `method: String` | 目标对象 `target` + 由 `ApiCatalog` 重载集动态解析的方法参数/输出 |
+| `"SpawnThread"` | `target_label: Option<String>` | `CreateThread(...)` |
+| `"SpawnListener"` | `listener_kind: SpawnListenerKind`, `target_label: Option<String>`, `event_name: Option<String>` | 创建并必须绑定句柄的监听器节点 |
+| `"LiteralOrExpr"` | `value_type: PortType` | 纯数据常量/表达式供应节点 |
+| `"StateQuery"` | `query: StateQueryKind` | `_state` 结构化查询（`StatePath` / `CheckCosplay` / `CheckAdultToy` / `CheckHandcuffs`） |
+| `"Macro"` | `macro_id: String` | 编译期宏展开节点（M1.7 内置异步续接探针宏 `wait_seconds(seconds)`；仅限阶段体或无阶段 `init_body`，禁止处于循环/函数/监听器或有阶段的 `init_body` 中） |
+| `"RawCode"` | `lines: Vec<String>` | 原样代码行逃生舱（禁止作为常规节点替代品滥用） |
+| `"Comment"` | `text: String` | 画布注释节点（不参与校验拓扑与编译） |
+| `"Group"` | `title: String`, `size: Vec2` | 画布分组框节点（不参与校验拓扑与编译） |
+
+---
+
+## 5. Tagged `ParamValue` 与结构化表达式 `ParamExpr`
+
+为彻底消除 JSON 解析歧义，**禁止** `#[serde(untagged)]`；所有参数统一使用 `#[serde(tag = "kind", content = "value")]`：
+
+| `kind` | `value` 负载 | 用途与校验行为 |
+|---|---|---|
+| `"Null"` | 无（省略 `value`） | `.code` 字面量 `null` |
+| `"Literal"` | `ApiDefaultValue`（tagged：`Bool`/`Number`/`Int`/`String`） | 强类型常量字面量 |
+| `"Ref"` | `{ "node": String, "port": String }` | 显式引用同图内上游节点输出端口 |
+| `"Var"` | `String` | 中层积木：点选当前作用域变量（如 `"hud"`, `"timer"`, `"_timediff"`, `"_eventdata"`）。合法标识符未声明时仅产生 `Warning("UNDECLARED_VAR")`，已知类型不兼容则报 `Error("TYPE_MISMATCH")` |
+| `"Op"` | `ParamExpr` | 中层积木：结构化单层/嵌套运算与属性/下标访问（详见 §5.1） |
+| `"Expr"` | `String` | 专家内联 `.code` 表达式逃生舱；由 `expr_lexer` 校验（禁止 `#`、`{}`、`[1, 2]` 非法集合字面量、`.Destroy(`、多行与括号失配） |
+| `"List"` | `Vec<ParamValue>` | 变长位置参数组 / 列表输入 |
+| `"Map"` | `Vec<[String, ParamValue]>` | 顺序保真的命名键值对列表（`ExpandedNamedMap` 展开为 `k=v`） |
+
+### 5.1 `ParamExpr`（`#[serde(tag = "op_kind")]`）
+
+```json
+{
+  "kind": "Op",
+  "value": {
+    "op_kind": "Binary",
+    "op": "Div",
+    "left": { "kind": "Var", "value": "timer" },
+    "right": { "kind": "Literal", "value": { "kind": "Number", "value": 2.5 } }
   }
 }
 ```
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `version` | string | `"2.0"` |
-| `meta` | object | 工程元信息 |
-| `threads` | array | 所有线程容器 |
-| `viewport` | object | 画布视口状态 |
+- **`Unary`**：`{ op: Not | Plus | Neg, operand: ParamValue }`
+- **`Binary`**：`{ op: Pow | Mul | Div | FloorDiv | Mod | Add | Sub | In | Lt | Le | Gt | Ge | Eq | Ne | And | Xor | Or | ShortAnd | ShortOr, left: ParamValue, right: ParamValue }`
+- **`Member`**：`{ target: ParamValue, field: String }`（`List`/字典成员点访问）
+- **`Index`**：`{ target: ParamValue, key: ParamValue }`（数组/字典下标访问 `target[key]`）
 
 ---
 
-## ThreadContainer（线程容器）
+## 6. M2 Tauri v2 IPC 诊断与错误契约
 
-```json
-{
-  "id": "thread-1",
-  "name": "main",
-  "variable_name": "var_main_thread",
-  "auto_start": true,
-  "entry_pin": {"x": 0, "y": 0},
-  "labels": [
-    {
-      "id": "label-1",
-      "name": "main",
-      "params": [],
-      "nodes": [...],
-      "edges": [...],
-      "entry_pin": {"x": 0, "y": 0},
-      "position": {"x": 0, "y": 0}
-    }
-  ],
-  "listeners": [],
-  "position": {"x": 0, "y": 0}
-}
-```
+所有后端命令返回值与诊断结构体均已实现 `Debug, Clone, PartialEq, Serialize, Deserialize`：
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 唯一标识符 |
-| `name` | string | 线程名称，用于生成和显示 |
-| `variable_name` | string | 生成的 `.code` 变量名，如 `var_main_thread` |
-| `auto_start` | boolean | 是否在模块加载时生成 `CreateThread("main")` |
-| `entry_pin` | object | 线程入口钉坐标（仅用于线程概览图） |
-| `labels` | array | 该线程拥有的标签容器 |
-| `listeners` | array | 该线程拥有的监听器容器 |
-| `position` | object | 线程概览图中的位置 |
-
-### 代码生成规则
-
-- `auto_start: true` 的线程生成顶层语句：`variable_name = CreateThread("first_label_name")`。
-- `auto_start: false` 的线程不生成顶层语句，仅由 `CreateThread` 节点运行时创建。
-- `.code` 中 `_this` 指向当前线程对象，但 `thread.Goto` 切换同级标签时会**销毁旧同级上下文**；仅**嵌套在线程主标签内**的子标签能共享父级局部变量（注：当前 v2.0 架构设计预留了跨标签 `Data` 边语义，但现阶段实现中 `edges` 归属单个容器且验证器暂不支持跨容器连边）。
-
----
-
-## LabelContainer（标签容器）
-
-```json
-{
-  "id": "label-1",
-  "name": "main",
-  "params": [
-    {"name": "duration", "type": "Number", "default": 0}
-  ],
-  "nodes": [
-    {
-      "id": "node-1",
-      "type": "Log",
-      "position": {"x": 100, "y": 100},
-      "params": {"message": "hello"},
-      "ports": [...]
-    }
-  ],
-  "edges": [
-    {
-      "id": "edge-1",
-      "source": {"node": "node-1", "port": "out_flow"},
-      "target": {"node": "node-2", "port": "in_flow"},
-      "kind": "Flow"
-    }
-  ],
-  "entry_pin": {"x": 0, "y": 0},
-  "position": {"x": 0, "y": 0}
-}
-```
-
-> **注：** 上例中 `Log` 的 `"message"` 仅作编辑器 JSON 参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 唯一标识符 |
-| `name` | string | 标签名，用于 `Goto` / `CreateThread` / `CreateListener` 引用 |
-| `params` | array | 标签参数签名（进入标签时传入的命名参数） |
-| `nodes` | array | 容器内节点 |
-| `edges` | array | 容器内边 |
-| `entry_pin` | object | 标签入口钉坐标 |
-| `position` | object | 线程内部标签画布的位置 |
-
-### 重要约束
-
-- `Flow` 边只能连接同一 `LabelContainer` 内的节点。
-- `Data` 边在设计上预留了连接同一 `ThreadContainer` 内不同 `LabelContainer` 节点的语义（用于标签参数和返回值引用；注：在 `.code` 中仅嵌套子标签能共享父级局部变量，且现阶段实现中 `edges` 归属单个容器，验证器暂不支持跨容器连边）。
-- 标签名在同一 `ThreadContainer` 内必须唯一。
-- 官方 `.code` 中未显式设置返回值时 `_result` 默认为 `null`，无需在每个标签末尾冗余生成 `_result = null`（支持通过 `return [expr]` 提前退出函数）。
-
-### 标签参数签名
-
-```json
-[
-  {"name": "duration", "type": "Number", "default": 0},
-  {"name": "message", "type": "String", "default": ""}
-]
-```
-
-调用时生成：`labelname(duration=3, message="hi")`。
-
----
-
-## ListenerContainer（监听器容器）
-
-```json
-{
-  "id": "listener-1",
-  "name": "check_status",
-  "kind": "listener",
-  "variable_name": "var_check_status_listener",
-  "params": [],
-  "nodes": [...],
-  "edges": [...],
-  "entry_pin": {"x": 0, "y": 0},
-  "position": {"x": 0, "y": 200}
-}
-```
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 唯一标识符 |
-| `name` | string | 监听器回调标签名 |
-| `kind` | string | `"listener"` 或 `"local_listener"` |
-| `variable_name` | string | 生成的 `.code` 变量名 |
-| `params` | array | 同 LabelContainer |
-| `nodes` / `edges` | array | 同 LabelContainer |
-| `entry_pin` | object | 入口钉坐标 |
-| `position` | object | 位置 |
-
-### 代码生成规则
-
-- `listener`: `var_check_status_listener = CreateListener("check_status")` — 绑定**标签定义处**作用域，生命周期由**引用计数**决定（引用归零时销毁）。
-- `local_listener`: `var_check_status_listener = CreateListenerLocal("check_status")` — 绑定**调用处**作用域，当父作用域销毁时会被**强制销毁**（即使仍有外部引用）。
-- 监听器回调体与标签体结构相同，**每帧被调用**。
-
----
-
-## Node（节点）
-
-```json
-{
-  "id": "node-1",
-  "type": "Log",
-  "position": {"x": 100, "y": 100},
-  "size": {"x": 180, "y": 120},
-  "collapsed": false,
-  "params": {"message": "hello"},
-  "inputs": [
-    {"id": "in_flow", "type": "Flow", "label": "执行", "required": true}
-  ],
-  "outputs": [
-    {"id": "out_flow", "type": "Flow", "label": "下一步", "required": true}
-  ],
-  "dynamic_ports": {},
-  "category": "General"
-}
-```
-
-> **注：** 上例中 `Log` 的 `"message"` 仅作编辑器 JSON 参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 节点唯一标识符 |
-| `type` | string | `NodeType` 的 PascalCase 名称，如 `"Log"` |
-| `position` | object | 节点在画布上的位置 `{x, y}` |
-| `size` | object | 节点在画布上的尺寸 `{x, y}` |
-| `collapsed` | boolean | 是否折叠 |
-| `params` | object | 节点参数表，键为 API 参数名，值为字面量或引用 |
-| `inputs` | array | 输入端口列表 |
-| `outputs` | array | 输出端口列表 |
-| `dynamic_ports` | object | 动态端口/参数分组状态，键为组 ID，值为端口/参数 ID 数组（可选，默认空） |
-| `category` | string | 节点分类，用于 UI 着色 |
-
-### 动态端口
-
-`dynamic_ports` 记录运行时由用户扩展的端口/参数。每个键对应 `NodeDefinition.dynamic_ports` 中的一个组，值为该组当前实际存在的成员 ID。这些 ID 必须同时存在于 `inputs`、`outputs` 或 `params` 中。
-
-```json
-"dynamic_ports": {
-  "elseif_branches": ["elseif_0", "elseif_1"],
-  "format_args": ["arg_0", "arg_1"]
-}
-```
-
-### 移除的节点
-
-v2.0 中不再包含以下节点：
-
-| 旧节点 | 替代方式 |
-|--------|---------|
-| `Start` | 由 `ThreadContainer` / `LabelContainer` 的 `entry_pin` 替代 |
-| `Label` | 由 `LabelContainer.name` 替代 |
-
-### 端口字段
-
-`inputs` 与 `outputs` 数组中的每个端口对象包含以下字段：
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 端口唯一标识（节点内） |
-| `type` | string | 端口类型，如 `"Flow"`、`"Number"`、`"String"`、`"Boolean"`、`"List"`、`"Object"` |
-| `label` | string | UI 显示文本 |
-| `required` | boolean | 是否为必填端口 |
-
-特殊端口 `in_flow` / `out_flow` 类型为 `"Flow"`，表示执行顺序；其他类型端口用于数据传递。
-
----
-
-## Edge（边）
-
-```json
-{
-  "id": "edge-1",
-  "source": {"node": "node-1", "port": "out_flow"},
-  "target": {"node": "node-2", "port": "in_flow"},
-  "kind": "Flow",
-  "waypoints": []
-}
-```
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | string | 唯一标识符 |
-| `source` | object | 源节点和端口 |
-| `target` | object | 目标节点和端口 |
-| `kind` | string | `"Flow"` 或 `"Data"` |
-| `waypoints` | array | 路径控制点 |
-
-### Flow 边约束
-
-- 仅在同一 `LabelContainer` / `ListenerContainer` 内有效。
-- 不允许形成环（因为对应 `.code` 的顺序执行，循环应使用 `While` 节点）。
-- 一个节点可以有多个出 `Flow`（分支），但通常一个入 `Flow`（`If` 等分支节点除外）。
-
-### Data 边约束
-
-- 架构设计上预留了跨 `LabelContainer` 连接的语义（用于引用其他标签的输出或父级嵌套标签的变量；注：现阶段实现中 `edges` 归属单个容器且验证器暂不支持跨容器连边）。
-- 一个 Data 输入端口只能有一条入边。
-- 一个 Data 输出端口可以有多条出边。
-
----
-
-## v1.x → v2.0 映射
-
-| 旧结构 | 新结构 |
-|--------|--------|
-| `graph.nodes` | 分散到各 `ThreadContainer` / `LabelContainer` / `ListenerContainer` 的 `nodes` |
-| `graph.edges` | 分散到各 `LabelContainer` / `ListenerContainer` 的 `edges` |
-| `graph.labels: HashMap<String, Vec<String>>` | 由 `LabelContainer.name` 和 `ThreadContainer.labels` 替代 |
-| `Start` 节点 | `ThreadContainer` 的第一个 `LabelContainer` |
-| `Label` 节点 | 同名的 `LabelContainer` |
-| 跨标签 `Flow` 边 | 删除；改用 `Goto` / `CreateThread` / `CreateListener` 的名称参数 |
-| 同标签 `Flow` 边 | 保留在对应 `LabelContainer.edges` 中 |
-
----
-
-## 示例：最小 v2.0 工程
-
-```json
-{
-  "version": "2.0",
-  "meta": {
-    "name": "test_project",
-    "created_at": "2026-07-13T00:00:00Z"
-  },
-  "threads": [
-    {
-      "id": "thread-main",
-      "name": "main",
-      "variable_name": "var_main_thread",
-      "auto_start": true,
-      "labels": [
-        {
-          "id": "label-main",
-          "name": "main",
-          "params": [],
-          "nodes": [
-            {
-              "id": "node-log",
-              "type": "Log",
-              "position": {"x": 100, "y": 100},
-              "params": {"message": "Hello from main"}
-            }
-          ],
-          "edges": []
-        }
-      ],
-      "listeners": []
-    }
-  ],
-  "viewport": {"x": 0, "y": 0, "zoom": 1.0}
-}
-```
-
-对应 `.code`：
-
-```code
-var_main_thread = CreateThread("main")
-
-main:
-    thread = _this
-    Log("Hello from main")
-```
-
-> **注：** 上例 JSON 中 `Log` 的 `"message"` 为当前编辑器参数字段示例；`Log` 在官方 `.code` 中实际接收**位置参数** `Log("...")`（非 `output="..."`）。
-
----
-
-## 未实现事项
-
-- v1.x → v2.0 迁移脚本（规划中）。
-- 新 UI 的线程树和标签画布（P2）。
-- 序列化文件的实际 Rust 结构体（待实现）。
+1. **非阻塞校验报告 `ValidationReport`**：
+   - `issues: Vec<ValidationIssue>`
+   - `ValidationIssue` 字段：
+     - `severity: "Error" | "Warning"`（`ValidationSeverity`）
+     - `code: String`（如 `"TYPE_MISMATCH"`, `"UNDECLARED_VAR"`, `"INVALID_INLINE_EXPR"`, `"ASYNC_MACRO_IN_LOOP"`, `"INVALID_ASYNC_MACRO_CONTEXT"`, `"DUPLICATE_TOP_LEVEL_LABEL"` 等）
+     - `message: String`
+     - `module_id: Option<String>`
+     - `block_id: Option<String>`
+     - `node_id: Option<String>`
+     - `edge_id: Option<String>`
+2. **IPC 命令错误 `FlowError`**：
+   - 实现 `Serialize` / `Deserialize`（默认 externally-tagged 枚举：例如 `{"Validation": "..."}`、`{"VersionMismatch": {"file": "2.0", "supported": "3.0"}}`、`{"NodeNotFound": "n1"}`、`{"Io": "..."}`、`{"Json": "..."}`），前端可直接按枚举变体名与负载字段进行结构化错误映射与节点定位。

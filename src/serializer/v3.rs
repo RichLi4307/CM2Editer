@@ -215,6 +215,7 @@ mod tests {
                         params: vec![],
                         body: cp1_body,
                         local_listeners: vec![],
+                        local_functions: vec![],
                     },
                     PhaseBlock {
                         id: "p_cp2".to_string(),
@@ -222,6 +223,7 @@ mod tests {
                         params: vec![],
                         body: BlockGraph::new(),
                         local_listeners: vec![],
+                        local_functions: vec![],
                     },
                 ],
             }],

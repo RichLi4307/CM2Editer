@@ -1,10 +1,11 @@
 //! v3 图内核验证器（`GraphValidator`）、`.code` 标识符校验与多文件工程符号表
 
 use super::edge::{Edge, EdgeKind};
+use super::expr_lexer::validate_inline_expr_syntax;
 use super::module::{BlockGraph, ListenerBlock, MissionFlow, MissionModule};
 use super::node::{Node, NodeKind, StateQueryKind};
-use super::value::{ParamValue, PortType};
-use crate::api::catalog::{ApiCatalog, ApiEntry, ApiEntryKind, ApiParamSpec, ApiParamType, ArgStyle};
+use super::value::{ParamBinaryOp, ParamExpr, ParamUnaryOp, ParamValue, PortType};
+use crate::api::catalog::{ApiCatalog, ApiDefaultValue, ApiEntry, ApiEntryKind, ApiParamSpec, ApiParamType, ArgStyle};
 use crate::error::FlowError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -426,6 +427,135 @@ fn check_top_level_handle<'a>(
     }
 }
 
+type ScopeVars = HashMap<String, PortType>;
+
+fn base_builtin_scope_vars(include_callback_data: bool) -> ScopeVars {
+    let mut vars = ScopeVars::from([
+        ("_state".to_string(), PortType::List),
+        ("_stagechanged".to_string(), PortType::Boolean),
+        ("_timediff".to_string(), PortType::Number),
+        ("_time".to_string(), PortType::Number),
+        ("_save".to_string(), PortType::List),
+        ("_settings".to_string(), PortType::List),
+        ("_mod".to_string(), PortType::List),
+        ("_mods".to_string(), PortType::List),
+        ("_name".to_string(), PortType::String),
+        ("_this".to_string(), PortType::Object),
+        ("_args".to_string(), PortType::List),
+        ("_result".to_string(), PortType::Any),
+        ("_eventdata".to_string(), PortType::Any),
+        ("_eventname".to_string(), PortType::String),
+    ]);
+    if include_callback_data {
+        vars.insert("data".to_string(), PortType::Any);
+    }
+    vars
+}
+
+fn infer_standalone_param_type(val: &ParamValue, scope_vars: &ScopeVars) -> PortType {
+    match val {
+        ParamValue::Null | ParamValue::Expr(_) => PortType::Any,
+        ParamValue::Ref { .. } => PortType::Any,
+        ParamValue::Var(name) => scope_vars.get(name.trim()).copied().unwrap_or(PortType::Any),
+        ParamValue::Literal(lit) => match lit {
+            ApiDefaultValue::Null => PortType::Any,
+            ApiDefaultValue::Bool(_) => PortType::Boolean,
+            ApiDefaultValue::Number(_) => PortType::Number,
+            ApiDefaultValue::String(_) => PortType::String,
+            ApiDefaultValue::Vec3(_) => PortType::Vector,
+            ApiDefaultValue::Quat(_) => PortType::Quaternion,
+            ApiDefaultValue::Color(_) => PortType::Color,
+        },
+        ParamValue::List(_) | ParamValue::Map(_) => PortType::List,
+        ParamValue::Op(expr) => match expr.as_ref() {
+            ParamExpr::Unary { op, operand } => match op {
+                ParamUnaryOp::Not => PortType::Boolean,
+                ParamUnaryOp::Plus | ParamUnaryOp::Neg => {
+                    match infer_standalone_param_type(operand, scope_vars) {
+                        PortType::Number => PortType::Number,
+                        _ => PortType::Any,
+                    }
+                }
+            },
+            ParamExpr::Binary { op, left, right } => match op {
+                ParamBinaryOp::In
+                | ParamBinaryOp::Lt
+                | ParamBinaryOp::Le
+                | ParamBinaryOp::Gt
+                | ParamBinaryOp::Ge
+                | ParamBinaryOp::Eq
+                | ParamBinaryOp::Ne
+                | ParamBinaryOp::And
+                | ParamBinaryOp::Xor
+                | ParamBinaryOp::Or
+                | ParamBinaryOp::ShortAnd
+                | ParamBinaryOp::ShortOr => PortType::Boolean,
+                ParamBinaryOp::Pow
+                | ParamBinaryOp::Mul
+                | ParamBinaryOp::Div
+                | ParamBinaryOp::FloorDiv
+                | ParamBinaryOp::Mod
+                | ParamBinaryOp::Sub => PortType::Number,
+                ParamBinaryOp::Add => {
+                    let l = infer_standalone_param_type(left, scope_vars);
+                    let r = infer_standalone_param_type(right, scope_vars);
+                    if l == PortType::String || r == PortType::String {
+                        PortType::String
+                    } else if l == PortType::Number && r == PortType::Number {
+                        PortType::Number
+                    } else {
+                        PortType::Any
+                    }
+                }
+            },
+            ParamExpr::Member { .. } | ParamExpr::Index { .. } => PortType::Any,
+        },
+    }
+}
+
+fn collect_declared_vars_from_graph(
+    graph: &BlockGraph,
+    catalog: &ApiCatalog,
+    out: &mut ScopeVars,
+) {
+    for node in &graph.nodes {
+        match &node.kind {
+            NodeKind::For { var } => {
+                out.entry(var.clone()).or_insert(PortType::Any);
+            }
+            NodeKind::GlobalVar { name, is_write } | NodeKind::LocalVar { name, is_write }
+                if *is_write =>
+            {
+                out.entry(name.clone()).or_insert(PortType::Any);
+            }
+            NodeKind::SetVar { target, .. } => {
+                let ident = target.trim();
+                if is_valid_code_ident(ident) {
+                    let inferred = node
+                        .params
+                        .get("value")
+                        .map_or(PortType::Any, |v| infer_standalone_param_type(v, out));
+                    out.entry(ident.to_string()).or_insert(inferred);
+                }
+            }
+            _ => {}
+        }
+        if let Some(res_var) = node
+            .result_var
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let inferred = node
+                .output_ports(catalog)
+                .into_iter()
+                .find(|p| p.port_type != PortType::Flow)
+                .map_or(PortType::Any, |p| p.port_type);
+            out.entry(res_var.to_string()).or_insert(inferred);
+        }
+    }
+}
+
 fn validate_module_contents(
     module: &MissionModule,
     ctx: &mut ValidationCtx<'_>,
@@ -473,25 +603,59 @@ fn validate_module_contents(
     }
 
     let empty_scope = HashSet::new();
+    let mut module_scope_vars = base_builtin_scope_vars(false);
+    for flow in &module.flows {
+        if flow.auto_start && !flow.var_name.trim().is_empty() {
+            module_scope_vars.insert(flow.var_name.trim().to_string(), PortType::Object);
+        }
+    }
+    for listener in &module.listeners {
+        if listener.auto_spawn
+            && let Some(vn) = listener
+                .var_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            module_scope_vars.insert(vn.to_string(), PortType::Object);
+        }
+    }
+    collect_declared_vars_from_graph(&module.init, ctx.catalog, &mut module_scope_vars);
+
     validate_block_graph(
         &module.init,
         &format!("{}:init", module.id),
         &empty_scope,
+        &module_scope_vars,
+        false,
         ctx,
     );
 
     for flow in &module.flows {
-        validate_mission_flow(flow, ctx);
+        validate_mission_flow(flow, &module_scope_vars, ctx);
     }
 
     for func in &module.functions {
         ctx.check_ident(&func.name, "function label", Some(&func.id), None);
         validate_param_name_list(&func.params, &func.id, ctx);
-        validate_block_graph(&func.body, &func.id, &empty_scope, ctx);
+        let mut fn_scope_vars = module_scope_vars.clone();
+        fn_scope_vars.insert("data".to_string(), PortType::Any);
+        for p in &func.params {
+            fn_scope_vars.entry(p.clone()).or_insert(PortType::Any);
+        }
+        collect_declared_vars_from_graph(&func.body, ctx.catalog, &mut fn_scope_vars);
+        validate_block_graph(
+            &func.body,
+            &func.id,
+            &empty_scope,
+            &fn_scope_vars,
+            false,
+            ctx,
+        );
     }
 
     for listener in &module.listeners {
-        validate_listener_block(listener, &empty_scope, ctx);
+        validate_listener_block(listener, &empty_scope, &module_scope_vars, false, ctx);
     }
 }
 
@@ -499,6 +663,7 @@ fn validate_standalone_param_value(
     value: &ParamValue,
     var_name: &str,
     block_id: &str,
+    scope_vars: &ScopeVars,
     ctx: &mut ValidationCtx<'_>,
 ) {
     match value {
@@ -513,19 +678,42 @@ fn validate_standalone_param_value(
                 None,
             );
         }
-        ParamValue::Expr(raw) => {
-            if raw.trim().is_empty() {
-                ctx.error(
-                    "EMPTY_INLINE_EXPR",
-                    format!("shared variable `{var_name}` has empty inline expression"),
+        ParamValue::Var(name) => {
+            ctx.check_ident(name, "variable reference", Some(block_id), None);
+            if is_valid_code_ident(name) && !scope_vars.contains_key(name) {
+                ctx.warning(
+                    "UNDECLARED_VAR",
+                    format!(
+                        "shared variable `{var_name}` references `{name}` without static declaration in current scope"
+                    ),
                     Some(block_id),
                     None,
                     None,
                 );
-            } else if raw.contains('\n') || raw.contains('\r') {
+            }
+        }
+        ParamValue::Op(expr) => match expr.as_ref() {
+            ParamExpr::Unary { operand, .. } => {
+                validate_standalone_param_value(operand, var_name, block_id, scope_vars, ctx);
+            }
+            ParamExpr::Binary { left, right, .. } => {
+                validate_standalone_param_value(left, var_name, block_id, scope_vars, ctx);
+                validate_standalone_param_value(right, var_name, block_id, scope_vars, ctx);
+            }
+            ParamExpr::Member { target, field } => {
+                ctx.check_ident(field, "member field", Some(block_id), None);
+                validate_standalone_param_value(target, var_name, block_id, scope_vars, ctx);
+            }
+            ParamExpr::Index { target, key } => {
+                validate_standalone_param_value(target, var_name, block_id, scope_vars, ctx);
+                validate_standalone_param_value(key, var_name, block_id, scope_vars, ctx);
+            }
+        },
+        ParamValue::Expr(raw) => {
+            if let Err((code, msg)) = validate_inline_expr_syntax(raw) {
                 ctx.error(
-                    "MULTILINE_INLINE_EXPR",
-                    format!("shared variable `{var_name}` inline expression cannot span multiple lines"),
+                    code,
+                    format!("shared variable `{var_name}` inline expression error: {msg}"),
                     Some(block_id),
                     None,
                     None,
@@ -534,7 +722,7 @@ fn validate_standalone_param_value(
         }
         ParamValue::List(items) => {
             for item in items {
-                validate_standalone_param_value(item, var_name, block_id, ctx);
+                validate_standalone_param_value(item, var_name, block_id, scope_vars, ctx);
             }
         }
         ParamValue::Map(entries) => {
@@ -559,16 +747,23 @@ fn validate_standalone_param_value(
                         None,
                     );
                 }
-                validate_standalone_param_value(v, var_name, block_id, ctx);
+                validate_standalone_param_value(v, var_name, block_id, scope_vars, ctx);
             }
         }
         ParamValue::Null | ParamValue::Literal(_) => {}
     }
 }
 
-fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
+fn validate_mission_flow(
+    flow: &MissionFlow,
+    module_scope_vars: &ScopeVars,
+    ctx: &mut ValidationCtx<'_>,
+) {
     ctx.check_ident(&flow.name, "flow label", Some(&flow.id), None);
     ctx.check_writable_var_ident(&flow.var_name, "flow variable", Some(&flow.id), None);
+
+    let mut flow_scope_vars = module_scope_vars.clone();
+    flow_scope_vars.insert("thread".to_string(), PortType::Object);
 
     let mut seen_flow_vars: HashSet<&str> = HashSet::from(["thread"]);
     for var in &flow.shared_vars {
@@ -598,7 +793,9 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
                 );
             }
         }
-        validate_standalone_param_value(&var.init, &var.name, &flow.id, ctx);
+        validate_standalone_param_value(&var.init, &var.name, &flow.id, &flow_scope_vars, ctx);
+        let inferred = infer_standalone_param_type(&var.init, &flow_scope_vars);
+        flow_scope_vars.insert(var.name.clone(), inferred);
     }
 
     for listener in &flow.local_listeners {
@@ -608,20 +805,26 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-            && !seen_flow_vars.insert(vn)
         {
-            ctx.error(
-                "DUPLICATE_HANDLE_VAR",
-                format!(
-                    "local listener handle variable `{vn}` in flow `{}` collides with `thread`, a shared variable, or another handle",
-                    flow.name
-                ),
-                Some(&listener.id),
-                None,
-                None,
-            );
+            if !seen_flow_vars.insert(vn) {
+                ctx.error(
+                    "DUPLICATE_HANDLE_VAR",
+                    format!(
+                        "local listener handle variable `{vn}` in flow `{}` collides with `thread`, a shared variable, or another handle",
+                        flow.name
+                    ),
+                    Some(&listener.id),
+                    None,
+                    None,
+                );
+            } else {
+                flow_scope_vars.insert(vn.to_string(), PortType::Object);
+            }
         }
     }
+
+    validate_standalone_param_values_in_flow(flow, &mut seen_flow_vars, ctx);
+    collect_declared_vars_from_graph(&flow.init_body, ctx.catalog, &mut flow_scope_vars);
 
     // 词法作用域标签唯一性：同一 MissionFlow 内 phase 与 local_listener 不可重名，
     // 但不同 MissionFlow 允许各自拥有同名子标签（如多个流程各自拥有 waitforbutton）。
@@ -659,11 +862,13 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
         &flow.init_body,
         &format!("{}:init_body", flow.id),
         &flow_scope_labels,
+        &flow_scope_vars,
+        flow.phases.is_empty(),
         ctx,
     );
 
     for listener in &flow.local_listeners {
-        validate_listener_block(listener, &flow_scope_labels, ctx);
+        validate_listener_block(listener, &flow_scope_labels, &flow_scope_vars, false, ctx);
     }
 
     for phase in &flow.phases {
@@ -671,6 +876,11 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
         validate_param_name_list(&phase.params, &phase.id, ctx);
 
         let mut phase_scope = flow_scope_labels.clone();
+        let mut phase_scope_vars = flow_scope_vars.clone();
+        for p in &phase.params {
+            phase_scope_vars.entry(p.clone()).or_insert(PortType::Any);
+        }
+
         let mut phase_listener_names = HashSet::new();
         let mut seen_phase_handles: HashSet<&str> = HashSet::from(["thread"]);
         for local_listener in &phase.local_listeners {
@@ -692,25 +902,150 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                && !seen_phase_handles.insert(vn)
             {
-                ctx.error(
-                    "DUPLICATE_HANDLE_VAR",
-                    format!(
-                        "local listener handle variable `{vn}` collides inside phase `{}`",
-                        phase.name
-                    ),
-                    Some(&local_listener.id),
-                    None,
-                    None,
-                );
+                if !seen_phase_handles.insert(vn) {
+                    ctx.error(
+                        "DUPLICATE_HANDLE_VAR",
+                        format!(
+                            "local listener handle variable `{vn}` collides inside phase `{}`",
+                            phase.name
+                        ),
+                        Some(&local_listener.id),
+                        None,
+                        None,
+                    );
+                } else {
+                    phase_scope_vars.insert(vn.to_string(), PortType::Object);
+                }
             }
             phase_scope.insert(local_listener.name.clone());
         }
 
-        validate_block_graph(&phase.body, &phase.id, &phase_scope, ctx);
+        let mut phase_local_fn_names = HashSet::new();
+        for local_fn in &phase.local_functions {
+            ctx.check_ident(
+                &local_fn.name,
+                "phase local function label",
+                Some(&local_fn.id),
+                None,
+            );
+            validate_param_name_list(&local_fn.params, &local_fn.id, ctx);
+            if flow_scope_labels.contains(&local_fn.name)
+                || phase_listener_names.contains(local_fn.name.as_str())
+                || !phase_local_fn_names.insert(local_fn.name.as_str())
+            {
+                ctx.error(
+                    "DUPLICATE_PHASE_LOCAL_LABEL",
+                    format!(
+                        "phase local function `{}` inside phase `{}` conflicts with flow or phase label",
+                        local_fn.name, phase.name
+                    ),
+                    Some(&local_fn.id),
+                    None,
+                    None,
+                );
+            }
+            phase_scope.insert(local_fn.name.clone());
+        }
+
+        collect_declared_vars_from_graph(&phase.body, ctx.catalog, &mut phase_scope_vars);
+
+        validate_block_graph(
+            &phase.body,
+            &phase.id,
+            &phase_scope,
+            &phase_scope_vars,
+            true,
+            ctx,
+        );
+        check_reserved_bind_local_thread(&phase.body, &phase.id, ctx);
         for local_listener in &phase.local_listeners {
-            validate_listener_block(local_listener, &phase_scope, ctx);
+            validate_listener_block(
+                local_listener,
+                &phase_scope,
+                &phase_scope_vars,
+                false,
+                ctx,
+            );
+            check_reserved_bind_local_thread(&local_listener.body, &local_listener.id, ctx);
+        }
+        for local_fn in &phase.local_functions {
+            let mut fn_scope_vars = phase_scope_vars.clone();
+            fn_scope_vars.insert("data".to_string(), PortType::Any);
+            for p in &local_fn.params {
+                fn_scope_vars.entry(p.clone()).or_insert(PortType::Any);
+            }
+            collect_declared_vars_from_graph(&local_fn.body, ctx.catalog, &mut fn_scope_vars);
+            validate_block_graph(
+                &local_fn.body,
+                &local_fn.id,
+                &phase_scope,
+                &fn_scope_vars,
+                false,
+                ctx,
+            );
+            check_reserved_bind_local_thread(&local_fn.body, &local_fn.id, ctx);
+        }
+    }
+}
+
+fn validate_standalone_param_values_in_flow<'a>(
+    flow: &'a MissionFlow,
+    seen_flow_vars: &mut HashSet<&'a str>,
+    ctx: &mut ValidationCtx<'_>,
+) {
+    for node in &flow.init_body.nodes {
+        if !node.bind_local {
+            continue;
+        }
+        if let Some(res_var) = node.result_var.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if res_var == "thread" {
+                ctx.error(
+                    "RESERVED_SHARED_VAR",
+                    format!(
+                        "bind_local variable `{res_var}` on node `{}` in flow `{}` uses reserved handle name `thread`",
+                        node.id, flow.name
+                    ),
+                    Some(&flow.id),
+                    Some(&node.id),
+                    None,
+                );
+            } else if !seen_flow_vars.insert(res_var) {
+                ctx.error(
+                    "DUPLICATE_SHARED_VAR",
+                    format!(
+                        "bind_local variable `{res_var}` in flow `{}` collides with shared_vars or another handle",
+                        flow.name
+                    ),
+                    Some(&flow.id),
+                    Some(&node.id),
+                    None,
+                );
+            }
+        }
+    }
+    for listener in &flow.local_listeners {
+        check_reserved_bind_local_thread(&listener.body, &listener.id, ctx);
+    }
+}
+
+fn check_reserved_bind_local_thread(
+    graph: &BlockGraph,
+    block_id: &str,
+    ctx: &mut ValidationCtx<'_>,
+) {
+    for node in &graph.nodes {
+        if node.bind_local && node.result_var.as_deref().map(str::trim) == Some("thread") {
+            ctx.error(
+                "RESERVED_SHARED_VAR",
+                format!(
+                    "bind_local variable `thread` on node `{}` inside MissionFlow cannot overwrite reserved `thread` handle",
+                    node.id
+                ),
+                Some(block_id),
+                Some(&node.id),
+                None,
+            );
         }
     }
 }
@@ -718,6 +1053,8 @@ fn validate_mission_flow(flow: &MissionFlow, ctx: &mut ValidationCtx<'_>) {
 fn validate_listener_block(
     listener: &ListenerBlock,
     visible_labels: &HashSet<String>,
+    parent_scope_vars: &ScopeVars,
+    _reserved: bool,
     ctx: &mut ValidationCtx<'_>,
 ) {
     ctx.check_ident(&listener.name, "listener label", Some(&listener.id), None);
@@ -764,7 +1101,19 @@ fn validate_listener_block(
         }
     }
     validate_param_name_list(&listener.params, &listener.id, ctx);
-    validate_block_graph(&listener.body, &listener.id, visible_labels, ctx);
+    let mut lst_scope_vars = parent_scope_vars.clone();
+    for p in &listener.params {
+        lst_scope_vars.entry(p.clone()).or_insert(PortType::Any);
+    }
+    collect_declared_vars_from_graph(&listener.body, ctx.catalog, &mut lst_scope_vars);
+    validate_block_graph(
+        &listener.body,
+        &listener.id,
+        visible_labels,
+        &lst_scope_vars,
+        false,
+        ctx,
+    );
 }
 
 fn validate_param_name_list(params: &[String], block_id: &str, ctx: &mut ValidationCtx<'_>) {
@@ -787,6 +1136,8 @@ fn validate_block_graph(
     graph: &BlockGraph,
     block_id: &str,
     visible_labels: &HashSet<String>,
+    scope_vars: &ScopeVars,
+    allows_async_continuation: bool,
     ctx: &mut ValidationCtx<'_>,
 ) {
     let mut node_map: HashMap<&str, &Node> = HashMap::new();
@@ -816,7 +1167,16 @@ fn validate_block_graph(
     }
 
     for node in &graph.nodes {
-        validate_node(node, graph, &node_map, block_id, visible_labels, ctx);
+        validate_node(
+            node,
+            graph,
+            &node_map,
+            block_id,
+            visible_labels,
+            scope_vars,
+            allows_async_continuation,
+            ctx,
+        );
     }
 
     validate_edges(graph, &node_map, block_id, ctx);
@@ -953,6 +1313,25 @@ fn traverse_flow_tree<'a>(
         );
     }
 
+    if matches!(
+        &node.kind,
+        NodeKind::Macro { macro_id }
+            if crate::graph::v3::lookup_macro_spec(macro_id)
+                .is_some_and(|spec| spec.is_async_continuation)
+    ) && loop_depth > 0
+    {
+        ctx.error(
+            "ASYNC_MACRO_IN_LOOP",
+            format!(
+                "async continuation macro node `{}` in block `{block_id}` cannot be placed inside a While/For loop",
+                node.id
+            ),
+            Some(block_id),
+            Some(&node.id),
+            None,
+        );
+    }
+
     let mut next_doms = current_doms.clone();
     next_doms.insert(node_id);
 
@@ -1079,6 +1458,18 @@ fn collect_direct_data_producers<'a>(
 fn collect_param_ref_nodes<'a>(val: &'a ParamValue, out: &mut Vec<&'a str>) {
     match val {
         ParamValue::Ref { node, .. } => out.push(node.as_str()),
+        ParamValue::Op(expr) => match expr.as_ref() {
+            ParamExpr::Unary { operand, .. } => collect_param_ref_nodes(operand, out),
+            ParamExpr::Binary { left, right, .. } => {
+                collect_param_ref_nodes(left, out);
+                collect_param_ref_nodes(right, out);
+            }
+            ParamExpr::Member { target, .. } => collect_param_ref_nodes(target, out),
+            ParamExpr::Index { target, key } => {
+                collect_param_ref_nodes(target, out);
+                collect_param_ref_nodes(key, out);
+            }
+        },
         ParamValue::List(items) => {
             for item in items {
                 collect_param_ref_nodes(item, out);
@@ -1089,7 +1480,7 @@ fn collect_param_ref_nodes<'a>(val: &'a ParamValue, out: &mut Vec<&'a str>) {
                 collect_param_ref_nodes(v, out);
             }
         }
-        ParamValue::Null | ParamValue::Expr(_) | ParamValue::Literal(_) => {}
+        ParamValue::Null | ParamValue::Var(_) | ParamValue::Expr(_) | ParamValue::Literal(_) => {}
     }
 }
 
@@ -1140,16 +1531,56 @@ fn validate_flow_data_dominance<'a>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_node(
     node: &Node,
     graph: &BlockGraph,
     node_map: &HashMap<&str, &Node>,
     block_id: &str,
     visible_labels: &HashSet<String>,
+    scope_vars: &ScopeVars,
+    allows_async_continuation: bool,
     ctx: &mut ValidationCtx<'_>,
 ) {
     if let Some(res_var) = &node.result_var {
         ctx.check_writable_var_ident(res_var, "result variable", Some(block_id), Some(&node.id));
+    }
+
+    if node.bind_local {
+        let supports_bind_local = match &node.kind {
+            NodeKind::ApiCall { api_id } => ctx.catalog.get(api_id).is_some_and(|e| e.is_flow),
+            NodeKind::MethodCall { .. } => node.has_any_flow_port(ctx.catalog),
+            NodeKind::SpawnThread { .. } | NodeKind::SpawnListener { .. } => true,
+            _ => false,
+        };
+        if !supports_bind_local {
+            ctx.error(
+                "INVALID_BIND_LOCAL",
+                format!(
+                    "node `{}` does not support `bind_local` (only flow ApiCall/MethodCall/SpawnThread/SpawnListener are supported)",
+                    node.id
+                ),
+                Some(block_id),
+                Some(&node.id),
+                None,
+            );
+        } else if node
+            .result_var
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            ctx.error(
+                "BIND_LOCAL_MISSING_RESULT_VAR",
+                format!(
+                    "node `{}` with `bind_local: true` requires a non-empty `result_var`",
+                    node.id
+                ),
+                Some(block_id),
+                Some(&node.id),
+                None,
+            );
+        }
     }
 
     match &node.kind {
@@ -1407,13 +1838,90 @@ fn validate_node(
                 );
             }
         }
+        NodeKind::Macro { macro_id } => {
+            if let Some(spec) = crate::graph::v3::lookup_macro_spec(macro_id) {
+                if spec.is_async_continuation && !allows_async_continuation {
+                    ctx.error(
+                        "INVALID_ASYNC_MACRO_CONTEXT",
+                        format!(
+                            "async continuation macro `{macro_id}` on node `{}` is only allowed inside MissionFlow phase bodies or phase-less flow init_body",
+                            node.id
+                        ),
+                        Some(block_id),
+                        Some(&node.id),
+                        None,
+                    );
+                }
+                for param in spec.params {
+                    if param.required
+                        && !has_incoming_data_edge(graph, &node.id, param.name)
+                        && !node
+                            .params
+                            .get(param.name)
+                            .is_some_and(|v| !matches!(v, ParamValue::Null))
+                    {
+                        ctx.error(
+                            "MISSING_REQUIRED_PARAM",
+                            format!(
+                                "macro `{macro_id}` on node `{}` requires parameter `{}`",
+                                node.id, param.name
+                            ),
+                            Some(block_id),
+                            Some(&node.id),
+                            Some(param.name),
+                        );
+                    }
+                }
+                for param_key in node.params.keys() {
+                    if let Some(p_spec) = spec.params.iter().find(|p| p.name == param_key) {
+                        if let Some(val) = node.params.get(param_key)
+                            && matches!(val, ParamValue::Literal(_))
+                        {
+                            let lit_ty = infer_standalone_param_type(val, scope_vars);
+                            if lit_ty != PortType::Any
+                                && !PortType::is_compatible(lit_ty, p_spec.port_type)
+                            {
+                                ctx.error(
+                                    "TYPE_MISMATCH",
+                                    format!(
+                                        "macro `{macro_id}` parameter `{param_key}` on node `{}` expects {:?}, got {lit_ty:?}",
+                                        node.id, p_spec.port_type
+                                    ),
+                                    Some(block_id),
+                                    Some(&node.id),
+                                    Some(param_key),
+                                );
+                            }
+                        }
+                    } else {
+                        ctx.error(
+                            "UNKNOWN_PARAM",
+                            format!(
+                                "macro `{macro_id}` on node `{}` does not accept parameter `{param_key}`",
+                                node.id
+                            ),
+                            Some(block_id),
+                            Some(&node.id),
+                            Some(param_key),
+                        );
+                    }
+                }
+            } else {
+                ctx.error(
+                    "UNKNOWN_MACRO",
+                    format!("unknown macro `{macro_id}` on node `{}`", node.id),
+                    Some(block_id),
+                    Some(&node.id),
+                    None,
+                );
+            }
+        }
         NodeKind::If { .. }
         | NodeKind::While
         | NodeKind::Break
         | NodeKind::Return { .. }
         | NodeKind::RawCode { .. }
         | NodeKind::StateQuery { .. }
-        | NodeKind::Macro { .. }
         | NodeKind::Comment { .. }
         | NodeKind::Group { .. } => {}
     }
@@ -1428,6 +1936,7 @@ fn validate_node(
             block_id,
             false,
             None,
+            scope_vars,
             ctx,
         );
     }
@@ -1745,13 +2254,31 @@ fn has_output_consumer(graph: &BlockGraph, node_id: &str, port_id: &str) -> bool
 fn param_contains_ref(val: &ParamValue, target_node: &str, target_port: &str) -> bool {
     match val {
         ParamValue::Ref { node, port } => node == target_node && port == target_port,
+        ParamValue::Op(expr) => match expr.as_ref() {
+            ParamExpr::Unary { operand, .. } => {
+                param_contains_ref(operand, target_node, target_port)
+            }
+            ParamExpr::Binary { left, right, .. } => {
+                param_contains_ref(left, target_node, target_port)
+                    || param_contains_ref(right, target_node, target_port)
+            }
+            ParamExpr::Member { target, .. } => {
+                param_contains_ref(target, target_node, target_port)
+            }
+            ParamExpr::Index { target, key } => {
+                param_contains_ref(target, target_node, target_port)
+                    || param_contains_ref(key, target_node, target_port)
+            }
+        },
         ParamValue::List(items) => items
             .iter()
             .any(|item| param_contains_ref(item, target_node, target_port)),
         ParamValue::Map(entries) => entries
             .iter()
             .any(|(_, v)| param_contains_ref(v, target_node, target_port)),
-        ParamValue::Null | ParamValue::Expr(_) | ParamValue::Literal(_) => false,
+        ParamValue::Null | ParamValue::Var(_) | ParamValue::Expr(_) | ParamValue::Literal(_) => {
+            false
+        }
     }
 }
 
@@ -1831,6 +2358,7 @@ fn validate_param_value(
     block_id: &str,
     is_nested: bool,
     variadic_element_spec: Option<&ApiParamSpec>,
+    scope_vars: &ScopeVars,
     ctx: &mut ValidationCtx<'_>,
 ) {
     if !is_nested
@@ -1852,25 +2380,149 @@ fn validate_param_value(
 
     match value {
         ParamValue::Expr(raw) => {
-            if raw.trim().is_empty() {
+            if let Err((code, msg)) = validate_inline_expr_syntax(raw) {
                 ctx.error(
-                    "EMPTY_INLINE_EXPR",
-                    format!("param `{}` on node `{}` has empty inline expression", param_key, node.id),
+                    code,
+                    format!("param `{param_key}` on node `{}`: {msg}", node.id),
                     Some(block_id),
                     Some(&node.id),
                     None,
                 );
-            } else if raw.contains('\n') || raw.contains('\r') {
-                ctx.error(
-                    "MULTILINE_INLINE_EXPR",
+            }
+        }
+        ParamValue::Var(name) => {
+            ctx.check_ident(name, "variable reference", Some(block_id), Some(&node.id));
+            if !is_valid_code_ident(name) {
+                return;
+            }
+            if let Some(&var_type) = scope_vars.get(name) {
+                if !is_nested
+                    && let Some(target_port) = node.find_input_port(ctx.catalog, param_key)
+                    && !PortType::is_compatible(var_type, target_port.port_type)
+                {
+                    ctx.error(
+                        "TYPE_MISMATCH",
+                        format!(
+                            "param `{param_key}` on node `{}` expects {:?}, got variable `{name}` ({:?})",
+                            node.id, target_port.port_type, var_type
+                        ),
+                        Some(block_id),
+                        Some(&node.id),
+                        None,
+                    );
+                }
+            } else {
+                ctx.warning(
+                    "UNDECLARED_VAR",
                     format!(
-                        "param `{}` on node `{}` inline expression cannot contain newlines",
-                        param_key, node.id
+                        "param `{param_key}` on node `{}` references `{name}` without static declaration in current scope",
+                        node.id
                     ),
                     Some(block_id),
                     Some(&node.id),
                     None,
                 );
+            }
+        }
+        ParamValue::Op(expr) => {
+            match expr.as_ref() {
+                ParamExpr::Unary { operand, .. } => validate_param_value(
+                    node,
+                    graph,
+                    param_key,
+                    operand,
+                    node_map,
+                    block_id,
+                    true,
+                    None,
+                    scope_vars,
+                    ctx,
+                ),
+                ParamExpr::Binary { left, right, .. } => {
+                    validate_param_value(
+                        node,
+                        graph,
+                        param_key,
+                        left,
+                        node_map,
+                        block_id,
+                        true,
+                        None,
+                        scope_vars,
+                        ctx,
+                    );
+                    validate_param_value(
+                        node,
+                        graph,
+                        param_key,
+                        right,
+                        node_map,
+                        block_id,
+                        true,
+                        None,
+                        scope_vars,
+                        ctx,
+                    );
+                }
+                ParamExpr::Member { target, field } => {
+                    ctx.check_ident(field, "member field", Some(block_id), Some(&node.id));
+                    validate_param_value(
+                        node,
+                        graph,
+                        param_key,
+                        target,
+                        node_map,
+                        block_id,
+                        true,
+                        None,
+                        scope_vars,
+                        ctx,
+                    );
+                }
+                ParamExpr::Index { target, key } => {
+                    validate_param_value(
+                        node,
+                        graph,
+                        param_key,
+                        target,
+                        node_map,
+                        block_id,
+                        true,
+                        None,
+                        scope_vars,
+                        ctx,
+                    );
+                    validate_param_value(
+                        node,
+                        graph,
+                        param_key,
+                        key,
+                        node_map,
+                        block_id,
+                        true,
+                        None,
+                        scope_vars,
+                        ctx,
+                    );
+                }
+            }
+            if !is_nested
+                && let Some(target_port) = node.find_input_port(ctx.catalog, param_key)
+            {
+                let inferred = infer_standalone_param_type(value, scope_vars);
+                if inferred != PortType::Any && !PortType::is_compatible(inferred, target_port.port_type)
+                {
+                    ctx.error(
+                        "TYPE_MISMATCH",
+                        format!(
+                            "param `{param_key}` on node `{}` expects {:?}, got structured expression ({inferred:?})",
+                            node.id, target_port.port_type
+                        ),
+                        Some(block_id),
+                        Some(&node.id),
+                        None,
+                    );
+                }
             }
         }
         ParamValue::Ref {
@@ -2002,6 +2654,7 @@ fn validate_param_value(
                     block_id,
                     true,
                     elem_spec,
+                    scope_vars,
                     ctx,
                 );
             }
@@ -2041,6 +2694,7 @@ fn validate_param_value(
                     block_id,
                     true,
                     None,
+                    scope_vars,
                     ctx,
                 );
             }
@@ -2457,6 +3111,7 @@ mod tests {
                         params: vec![],
                         body: cp1_body,
                         local_listeners: vec![],
+                    local_functions: vec![],
                     },
                     PhaseBlock {
                         id: "phase_cp2".to_string(),
@@ -2464,6 +3119,7 @@ mod tests {
                         params: vec![],
                         body: cp2_body,
                         local_listeners: vec![],
+                    local_functions: vec![],
                     },
                 ],
             }],
@@ -2608,6 +3264,7 @@ mod tests {
                 params: vec![],
                 body: BlockGraph::new(),
                 local_listeners: vec![],
+                    local_functions: vec![],
             }],
         });
 
@@ -2621,6 +3278,7 @@ mod tests {
             params: vec![],
             body: BlockGraph::new(),
             local_listeners: vec![],
+                    local_functions: vec![],
         });
         let dup_report = GraphValidator::validate_module(&module, catalog);
         assert!(!dup_report.is_ok());
@@ -3888,5 +4546,299 @@ mod tests {
 
         let rep_ok = GraphValidator::validate_module(&mod_ok, catalog);
         assert!(rep_ok.is_ok(), "unexpected errors: {:?}", rep_ok.errors());
+    }
+
+    #[test]
+    fn test_m1_7_1_bind_local_and_local_functions_validation() {
+        let catalog = ApiCatalog::global();
+
+        // 1) 非 Flow / 无 result_var / 保留名 thread / 与 shared_vars 冲突均应报错
+        let mut mod_bad = sample_module();
+        let mut n_pure = Node::new(
+            "pure_bl",
+            NodeKind::ApiCall {
+                api_id: "global_timediff".to_string(),
+            },
+        );
+        n_pure.result_var = Some("dt".to_string());
+        n_pure.bind_local = true;
+
+        let mut n_no_res = Node::new(
+            "no_res_bl",
+            NodeKind::ApiCall {
+                api_id: "create_mission_panel".to_string(),
+            },
+        );
+        n_no_res.bind_local = true;
+
+        let mut n_thread = Node::new(
+            "thr_bl",
+            NodeKind::ApiCall {
+                api_id: "create_mission_panel".to_string(),
+            },
+        );
+        n_thread.result_var = Some("thread".to_string());
+        n_thread.bind_local = true;
+
+        let mut n_dup = Node::new(
+            "dup_bl",
+            NodeKind::ApiCall {
+                api_id: "create_mission_panel".to_string(),
+            },
+        );
+        n_dup.result_var = Some("hud".to_string());
+        n_dup.bind_local = true;
+
+        let mut init_g = BlockGraph::new();
+        let _ = init_g.add_node(n_pure);
+        mod_bad.init = init_g;
+
+        let mut flow_init = BlockGraph::new();
+        for n in [n_no_res, n_thread, n_dup] {
+            let _ = flow_init.add_node(n);
+        }
+        let _ = flow_init.add_edge(Edge::flow("e1", "no_res_bl", "out_flow", "thr_bl", "in_flow"));
+        let _ = flow_init.add_edge(Edge::flow("e2", "thr_bl", "out_flow", "dup_bl", "in_flow"));
+
+        mod_bad.flows.push(MissionFlow {
+            id: "f1".to_string(),
+            name: "main".to_string(),
+            var_name: "main_t".to_string(),
+            auto_start: true,
+            shared_vars: vec![SharedVarDecl {
+                name: "hud".to_string(),
+                init: ParamValue::Null,
+            }],
+            init_body: flow_init,
+            local_listeners: vec![],
+            phases: vec![PhaseBlock {
+                id: "p1".to_string(),
+                name: "cp1".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+                local_listeners: vec![],
+                local_functions: vec![FunctionBlock {
+                    id: "lf_dup".to_string(),
+                    name: "cp1".to_string(),
+                    params: vec![],
+                    body: BlockGraph::new(),
+                }],
+            }],
+        });
+
+        let rep = GraphValidator::validate_module(&mod_bad, catalog);
+        assert!(rep.errors().iter().any(|i| i.code == "INVALID_BIND_LOCAL"));
+        assert!(
+            rep.errors()
+                .iter()
+                .any(|i| i.code == "BIND_LOCAL_MISSING_RESULT_VAR")
+        );
+        assert!(rep.errors().iter().any(|i| i.code == "RESERVED_SHARED_VAR"));
+        assert!(rep.errors().iter().any(|i| i.code == "DUPLICATE_SHARED_VAR"));
+        assert!(
+            rep.errors()
+                .iter()
+                .any(|i| i.code == "DUPLICATE_PHASE_LOCAL_LABEL")
+        );
+
+        // 2) 不同 PhaseBlock 下允许同名 local_functions，且不污染 ProjectSymbolTable
+        let mut mod_iso = sample_module();
+        mod_iso.flows.push(MissionFlow {
+            id: "f_iso".to_string(),
+            name: "iso".to_string(),
+            var_name: "iso_t".to_string(),
+            auto_start: true,
+            shared_vars: vec![],
+            init_body: BlockGraph::new(),
+            local_listeners: vec![],
+            phases: vec![
+                PhaseBlock {
+                    id: "pa".to_string(),
+                    name: "step_a".to_string(),
+                    params: vec![],
+                    body: BlockGraph::new(),
+                    local_listeners: vec![],
+                    local_functions: vec![FunctionBlock {
+                        id: "cb_a".to_string(),
+                        name: "gallery_callback".to_string(),
+                        params: vec!["data".to_string()],
+                        body: BlockGraph::new(),
+                    }],
+                },
+                PhaseBlock {
+                    id: "pb".to_string(),
+                    name: "step_b".to_string(),
+                    params: vec![],
+                    body: BlockGraph::new(),
+                    local_listeners: vec![],
+                    local_functions: vec![FunctionBlock {
+                        id: "cb_b".to_string(),
+                        name: "gallery_callback".to_string(),
+                        params: vec!["data".to_string()],
+                        body: BlockGraph::new(),
+                    }],
+                },
+            ],
+        });
+        let (syms, sym_issues) = ProjectSymbolTable::from_modules(&[&mod_iso]);
+        assert!(sym_issues.is_empty());
+        assert!(!syms.contains_top_level("gallery_callback"));
+        let rep_iso = GraphValidator::validate_module_with_symbols(&mod_iso, catalog, &syms);
+        assert!(rep_iso.is_ok(), "unexpected errors: {:?}", rep_iso.errors());
+    }
+
+    #[test]
+    fn test_m1_7_2_param_var_warnings_type_check_and_expr_lexer_integration() {
+        use crate::graph::v3::ParamBinaryOp;
+
+        let catalog = ApiCatalog::global();
+        let mut module = sample_module();
+        let mut g = BlockGraph::new();
+
+        // 1) 未声明变量仅 Warning (UNDECLARED_VAR)，不阻塞 is_ok()
+        let mut n_log_warn = Node::new(
+            "l_warn",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_log_warn
+            .params
+            .insert("output".to_string(), ParamValue::var("dynamic_var"));
+
+        // 2) 已知 Number 变量传给 Boolean 端口报 TYPE_MISMATCH
+        let mut n_set_vis = Node::new(
+            "m_bad_ty",
+            NodeKind::MethodCall {
+                object_type: Some("MissionPanel".to_string()),
+                method: "SetVisible".to_string(),
+            },
+        );
+        n_set_vis
+            .params
+            .insert("target".to_string(), ParamValue::var("_this"));
+        n_set_vis
+            .params
+            .insert("visible".to_string(), ParamValue::var("_timediff"));
+
+        // 3) Op 内部嵌套非法 Expr 报错 INVALID_INLINE_EXPR
+        let mut n_bad_op = Node::new(
+            "l_bad_op",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_bad_op.params.insert(
+            "output".to_string(),
+            ParamValue::binary(
+                ParamBinaryOp::Add,
+                ParamValue::var("_timediff"),
+                ParamValue::expr("[1, 2]"),
+            ),
+        );
+
+        for n in [n_log_warn, n_set_vis, n_bad_op] {
+            let _ = g.add_node(n);
+        }
+        let _ = g.add_edge(Edge::flow("e1", "l_warn", "out_flow", "m_bad_ty", "in_flow"));
+        let _ = g.add_edge(Edge::flow("e2", "m_bad_ty", "out_flow", "l_bad_op", "in_flow"));
+        module.init = g;
+
+        let rep = GraphValidator::validate_module(&module, catalog);
+        assert!(
+            rep.warnings().iter().any(|i| i.code == "UNDECLARED_VAR"),
+            "expected UNDECLARED_VAR warning, got: {:?}",
+            rep.issues
+        );
+        assert!(
+            !rep.errors().iter().any(|i| i.code == "UNDECLARED_VAR"),
+            "UNDECLARED_VAR must be Warning, never Error"
+        );
+        assert!(rep.errors().iter().any(|i| i.code == "TYPE_MISMATCH"));
+        assert!(rep.errors().iter().any(|i| i.code == "INVALID_INLINE_EXPR"));
+
+        // 合法 ParamValue::Var("_timediff") 传给 Number 端口无错误无警告
+        let mut ok_mod = sample_module();
+        let mut ok_g = BlockGraph::new();
+        let mut n_gauge = Node::new(
+            "g_ok",
+            NodeKind::MethodCall {
+                object_type: Some("MissionPanel".to_string()),
+                method: "SetGaugeProgress".to_string(),
+            },
+        );
+        n_gauge
+            .params
+            .insert("target".to_string(), ParamValue::var("_this"));
+        n_gauge
+            .params
+            .insert("progress".to_string(), ParamValue::var("_timediff"));
+        let _ = ok_g.add_node(n_gauge);
+        ok_mod.init = ok_g;
+        let ok_rep = GraphValidator::validate_module(&ok_mod, catalog);
+        assert!(ok_rep.is_ok());
+        assert!(ok_rep.warnings().is_empty());
+    }
+
+    #[test]
+    fn test_m1_7_3_macro_spec_and_context_validation() {
+        let catalog = ApiCatalog::global();
+        let mut module = sample_module();
+
+        // Unknown macro, missing required param, unknown param in phase
+        let mut g_bad = BlockGraph::new();
+        let n_unknown = Node::new(
+            "n_unk",
+            NodeKind::Macro {
+                macro_id: "nonexistent_macro".to_string(),
+            },
+        );
+        let mut n_wait_bad = Node::new(
+            "n_wb",
+            NodeKind::Macro {
+                macro_id: "wait_seconds".to_string(),
+            },
+        );
+        n_wait_bad
+            .params
+            .insert("extra".to_string(), ParamValue::number(1.0));
+        let mut n_bad_type = Node::new(
+            "n_w_bad_type",
+            NodeKind::Macro {
+                macro_id: "wait_seconds".to_string(),
+            },
+        );
+        n_bad_type
+            .params
+            .insert("seconds".to_string(), ParamValue::string("abc"));
+        for n in [n_unknown, n_wait_bad, n_bad_type] {
+            let _ = g_bad.add_node(n);
+        }
+        let _ = g_bad.add_edge(Edge::flow("e1", "n_unk", "out_flow", "n_wb", "in_flow"));
+        let _ = g_bad.add_edge(Edge::flow("e2", "n_wb", "out_flow", "n_w_bad_type", "in_flow"));
+
+        module.flows = vec![MissionFlow {
+            id: "f1".to_string(),
+            name: "main".to_string(),
+            var_name: "main_thread".to_string(),
+            auto_start: true,
+            shared_vars: vec![],
+            init_body: BlockGraph::new(),
+            local_listeners: vec![],
+            phases: vec![PhaseBlock {
+                id: "p1".to_string(),
+                name: "step1".to_string(),
+                params: vec![],
+                body: g_bad,
+                local_listeners: vec![],
+                local_functions: vec![],
+            }],
+        }];
+
+        let rep = GraphValidator::validate_module(&module, catalog);
+        assert!(rep.errors().iter().any(|i| i.code == "UNKNOWN_MACRO"));
+        assert!(rep.errors().iter().any(|i| i.code == "MISSING_REQUIRED_PARAM"));
+        assert!(rep.errors().iter().any(|i| i.code == "UNKNOWN_PARAM"));
+        assert!(rep.errors().iter().any(|i| i.code == "TYPE_MISMATCH"));
     }
 }
