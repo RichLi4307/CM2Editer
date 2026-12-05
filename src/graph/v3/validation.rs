@@ -950,12 +950,14 @@ fn validate_mission_flow(
 
         collect_declared_vars_from_graph(&phase.body, ctx.catalog, &mut phase_scope_vars);
 
+        let phase_allows_async =
+            phase.local_listeners.is_empty() && phase.local_functions.is_empty();
         validate_block_graph(
             &phase.body,
             &phase.id,
             &phase_scope,
             &phase_scope_vars,
-            true,
+            phase_allows_async,
             ctx,
         );
         check_reserved_bind_local_thread(&phase.body, &phase.id, ctx);
@@ -1844,7 +1846,7 @@ fn validate_node(
                     ctx.error(
                         "INVALID_ASYNC_MACRO_CONTEXT",
                         format!(
-                            "async continuation macro `{macro_id}` on node `{}` is only allowed inside MissionFlow phase bodies or phase-less flow init_body",
+                            "async continuation macro `{macro_id}` on node `{}` is only allowed inside MissionFlow phase bodies without local_listeners/local_functions (split into a separate phase or move listeners to flow.local_listeners) or in a phase-less flow init_body",
                             node.id
                         ),
                         Some(block_id),
@@ -1868,7 +1870,7 @@ fn validate_node(
                             ),
                             Some(block_id),
                             Some(&node.id),
-                            Some(param.name),
+                            None,
                         );
                     }
                 }
@@ -1889,7 +1891,7 @@ fn validate_node(
                                     ),
                                     Some(block_id),
                                     Some(&node.id),
-                                    Some(param_key),
+                                    None,
                                 );
                             }
                         }
@@ -1902,7 +1904,7 @@ fn validate_node(
                             ),
                             Some(block_id),
                             Some(&node.id),
-                            Some(param_key),
+                            None,
                         );
                     }
                 }
@@ -4836,9 +4838,92 @@ mod tests {
         }];
 
         let rep = GraphValidator::validate_module(&module, catalog);
-        assert!(rep.errors().iter().any(|i| i.code == "UNKNOWN_MACRO"));
-        assert!(rep.errors().iter().any(|i| i.code == "MISSING_REQUIRED_PARAM"));
-        assert!(rep.errors().iter().any(|i| i.code == "UNKNOWN_PARAM"));
-        assert!(rep.errors().iter().any(|i| i.code == "TYPE_MISMATCH"));
+        for code in ["UNKNOWN_MACRO", "MISSING_REQUIRED_PARAM", "UNKNOWN_PARAM", "TYPE_MISMATCH"] {
+            let err = rep.errors().into_iter().find(|i| i.code == code);
+            assert!(err.is_some(), "expected `{code}` error, got: {:?}", rep.issues);
+            if code != "UNKNOWN_MACRO"
+                && let Some(issue) = err
+            {
+                assert!(
+                    issue.edge_id.is_none(),
+                    "macro param error `{code}` must not pollute edge_id, got: {:?}",
+                    issue.edge_id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_p1_1_rejects_async_macro_in_phase_with_local_listeners_or_functions() {
+        let catalog = ApiCatalog::global();
+        let make_wait_phase = |with_listener: bool, with_func: bool| {
+            let mut body = BlockGraph::new();
+            let mut n_wait = Node::new(
+                "n_w",
+                NodeKind::Macro {
+                    macro_id: "wait_seconds".to_string(),
+                },
+            );
+            n_wait
+                .params
+                .insert("seconds".to_string(), ParamValue::number(1.0));
+            let _ = body.add_node(n_wait);
+
+            let local_listeners = if with_listener {
+                vec![ListenerBlock {
+                    id: "ll1".to_string(),
+                    name: "local_tick".to_string(),
+                    kind: SpawnListenerKind::Listener,
+                    event_name: None,
+                    auto_spawn: false,
+                    var_name: None,
+                    params: vec![],
+                    body: BlockGraph::new(),
+                }]
+            } else {
+                vec![]
+            };
+            let local_functions = if with_func {
+                vec![FunctionBlock {
+                    id: "lf1".to_string(),
+                    name: "local_cb".to_string(),
+                    params: vec![],
+                    body: BlockGraph::new(),
+                }]
+            } else {
+                vec![]
+            };
+
+            let mut m = sample_module();
+            m.flows = vec![MissionFlow {
+                id: "f1".to_string(),
+                name: "main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![PhaseBlock {
+                    id: "p1".to_string(),
+                    name: "step1".to_string(),
+                    params: vec![],
+                    body,
+                    local_listeners,
+                    local_functions,
+                }],
+            }];
+            m
+        };
+
+        for m in [make_wait_phase(true, false), make_wait_phase(false, true)] {
+            let rep = GraphValidator::validate_module(&m, catalog);
+            assert!(
+                rep.errors()
+                    .iter()
+                    .any(|i| i.code == "INVALID_ASYNC_MACRO_CONTEXT"),
+                "expected INVALID_ASYNC_MACRO_CONTEXT, got: {:?}",
+                rep.issues
+            );
+        }
     }
 }

@@ -205,6 +205,8 @@ impl MacroExpander for WaitSecondsExpander {
         input: MacroExpansionInput<'_>,
     ) -> Result<MacroExpansionOutput> {
         let timer_var = ctx.fresh_local_var("wait_t");
+        let is_simple_duration = matches!(input.primary_arg, CodeExpr::Number(_) | CodeExpr::Ident(_));
+        let duration_var = (!is_simple_duration).then(|| ctx.fresh_local_var("wait_d"));
         let handle_var = ctx.fresh_local_var("wait_h");
         let listener_label = ctx.fresh_label("wait_l");
         let next_label = ctx.fresh_label("wait_next");
@@ -213,6 +215,11 @@ impl MacroExpander for WaitSecondsExpander {
         for var in &input.passthrough_vars {
             goto_args.push(CallArg::named(var, CodeExpr::ident(var)));
         }
+
+        let compare_rhs = match &duration_var {
+            Some(d_var) => CodeExpr::ident(d_var),
+            None => input.primary_arg.clone(),
+        };
 
         let listener_def = LabelDef::new(
             &listener_label,
@@ -226,7 +233,7 @@ impl MacroExpander for WaitSecondsExpander {
                     cond: CodeExpr::binary(
                         CodeExpr::ident(&timer_var),
                         BinaryOp::Ge,
-                        input.primary_arg,
+                        compare_rhs,
                     ),
                     then_body: vec![
                         CodeStmt::Assign {
@@ -244,25 +251,32 @@ impl MacroExpander for WaitSecondsExpander {
             ],
         );
 
-        let mut inline_stmts = vec![
-            CodeStmt::ExprStmt(CodeExpr::call(
+        let mut inline_stmts = vec![CodeStmt::ExprStmt(CodeExpr::call(
+            "Local",
+            vec![
+                CallArg::pos(CodeExpr::string(&timer_var)),
+                CallArg::pos(CodeExpr::Number(0.0)),
+            ],
+        ))];
+        if let Some(d_var) = duration_var {
+            inline_stmts.push(CodeStmt::ExprStmt(CodeExpr::call(
                 "Local",
                 vec![
-                    CallArg::pos(CodeExpr::string(&timer_var)),
-                    CallArg::pos(CodeExpr::Number(0.0)),
+                    CallArg::pos(CodeExpr::string(&d_var)),
+                    CallArg::pos(input.primary_arg),
                 ],
-            )),
-            CodeStmt::ExprStmt(CodeExpr::call(
-                "Local",
-                vec![
-                    CallArg::pos(CodeExpr::string(&handle_var)),
-                    CallArg::pos(CodeExpr::call(
-                        "CreateListenerLocal",
-                        vec![CallArg::pos(CodeExpr::string(&listener_label))],
-                    )),
-                ],
-            )),
-        ];
+            )));
+        }
+        inline_stmts.push(CodeStmt::ExprStmt(CodeExpr::call(
+            "Local",
+            vec![
+                CallArg::pos(CodeExpr::string(&handle_var)),
+                CallArg::pos(CodeExpr::call(
+                    "CreateListenerLocal",
+                    vec![CallArg::pos(CodeExpr::string(&listener_label))],
+                )),
+            ],
+        )));
         if input.in_if_branch {
             inline_stmts.push(CodeStmt::Return(None));
         }

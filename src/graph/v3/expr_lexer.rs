@@ -34,8 +34,7 @@ pub fn validate_inline_expr_syntax(raw: &str) -> std::result::Result<(), (&'stat
     let mut idx = 0usize;
     let mut in_string = false;
     let mut escaped = false;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
+    let mut open_delims: Vec<char> = Vec::new();
     let mut prev_token = PrevToken::None;
     let mut prev_was_keyword_in = false;
 
@@ -82,19 +81,19 @@ pub fn validate_inline_expr_syntax(raw: &str) -> std::result::Result<(), (&'stat
                 ));
             }
             '(' => {
-                paren_depth += 1;
+                open_delims.push('(');
                 prev_token = PrevToken::OperatorOrPunct;
                 prev_was_keyword_in = false;
                 idx += 1;
             }
             ')' => {
-                if paren_depth == 0 {
+                if open_delims.pop() != Some('(') {
                     return Err((
                         "INVALID_INLINE_EXPR",
-                        "unmatched closing parenthesis `)` in inline expression".to_string(),
+                        "unmatched or interleaved closing parenthesis `)` in inline expression"
+                            .to_string(),
                     ));
                 }
-                paren_depth -= 1;
                 prev_token = PrevToken::OperandEnd;
                 prev_was_keyword_in = false;
                 idx += 1;
@@ -106,19 +105,19 @@ pub fn validate_inline_expr_syntax(raw: &str) -> std::result::Result<(), (&'stat
                         "official .code does not support `[...]` list literals; use CreateList(...) instead".to_string(),
                     ));
                 }
-                bracket_depth += 1;
+                open_delims.push('[');
                 prev_token = PrevToken::OperatorOrPunct;
                 prev_was_keyword_in = false;
                 idx += 1;
             }
             ']' => {
-                if bracket_depth == 0 {
+                if open_delims.pop() != Some('[') {
                     return Err((
                         "INVALID_INLINE_EXPR",
-                        "unmatched closing bracket `]` in inline expression".to_string(),
+                        "unmatched or interleaved closing bracket `]` in inline expression"
+                            .to_string(),
                     ));
                 }
-                bracket_depth -= 1;
                 prev_token = PrevToken::OperandEnd;
                 prev_was_keyword_in = false;
                 idx += 1;
@@ -150,7 +149,7 @@ pub fn validate_inline_expr_syntax(raw: &str) -> std::result::Result<(), (&'stat
                     .get(idx + 1)
                     .map_or(raw.len(), |(next_pos, _)| *next_pos);
                 let rest = &raw[after_dot..];
-                if let Some(after_destroy) = rest.strip_prefix("Destroy")
+                if let Some(after_destroy) = rest.trim_start().strip_prefix("Destroy")
                     && after_destroy.trim_start().starts_with('(')
                 {
                     return Err((
@@ -212,16 +211,10 @@ pub fn validate_inline_expr_syntax(raw: &str) -> std::result::Result<(), (&'stat
             "unterminated string literal `\"` in inline expression".to_string(),
         ));
     }
-    if paren_depth != 0 {
+    if let Some(unclosed) = open_delims.pop() {
         return Err((
             "INVALID_INLINE_EXPR",
-            "unbalanced `(` in inline expression".to_string(),
-        ));
-    }
-    if bracket_depth != 0 {
-        return Err((
-            "INVALID_INLINE_EXPR",
-            "unbalanced `[` in inline expression".to_string(),
+            format!("unbalanced `{unclosed}` in inline expression"),
         ));
     }
     Ok(())
@@ -335,6 +328,9 @@ mod tests {
             "x + [1]",
             "{a: 1}",
             "zone.Destroy()",
+            "zone . Destroy()",
+            "foo(arr[0)]",
+            "arr[(0])",
             "// leading comment",
             "1 + // mid comment",
             "x //",

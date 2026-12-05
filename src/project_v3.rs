@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::api::catalog::ApiCatalog;
-use crate::code_gen::{CodeEmitter, compile_module_with_symbols, lower_module_to_ast};
+use crate::code_gen::{CodeEmitter, compile_module_with_symbols, lower_module_to_ast_with_symbols};
 use crate::error::{FlowError, Result};
 use crate::graph::v3::{
     GraphValidator, MissionModule, ProjectSymbolTable, ValidationIssue, ValidationReport,
@@ -285,21 +285,26 @@ impl ProjectV3 {
             active_module,
         };
 
-        if project.validate_all(catalog).is_ok() {
-            let (symbols, _) = project.build_symbol_table();
-            for (module, disk_code_exists) in project.modules.iter_mut().zip(disk_code_flags) {
-                if !module.code_text_dirty {
-                    let compiled =
-                        compile_module_with_symbols(&module.document.module, catalog, &symbols)?;
-                    module.generated_code = compiled.clone();
-                    if disk_code_exists
-                        && normalize_newlines(&module.code_text) != normalize_newlines(&compiled)
-                    {
-                        // 外部编辑器曾改写磁盘 .code：保留磁盘原文，禁止静默覆盖
-                        module.code_text_dirty = true;
-                    } else {
-                        module.code_text = compiled;
-                    }
+        let (symbols, _) = project.build_symbol_table();
+        for (module, disk_code_exists) in project.modules.iter_mut().zip(disk_code_flags) {
+            if !module.code_text_dirty
+                && GraphValidator::validate_module_with_symbols(
+                    &module.document.module,
+                    catalog,
+                    &symbols,
+                )
+                .is_ok()
+                && let Ok(compiled) =
+                    compile_module_with_symbols(&module.document.module, catalog, &symbols)
+            {
+                module.generated_code = compiled.clone();
+                if disk_code_exists
+                    && normalize_newlines(&module.code_text) != normalize_newlines(&compiled)
+                {
+                    // 外部编辑器曾改写磁盘 .code：保留磁盘原文，禁止静默覆盖
+                    module.code_text_dirty = true;
+                } else {
+                    module.code_text = compiled;
                 }
             }
         }
@@ -574,7 +579,7 @@ impl ProjectV3 {
             return Err(format_report_errors(&report));
         }
 
-        let ast = lower_module_to_ast(&module, catalog)?;
+        let ast = lower_module_to_ast_with_symbols(&module, catalog, &symbols)?;
         let compiled = CodeEmitter::emit(&ast);
 
         let file = &mut self.modules[idx];
@@ -1349,5 +1354,153 @@ mod tests {
             proj.export(&proj.root.join("missing_sub").join("..").join("dist"), catalog)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn test_p1_4_update_module_graph_avoids_cross_file_macro_label_collision() {
+        use crate::graph::v3::{MissionFlow, Node, NodeKind, ParamValue, PhaseBlock};
+
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p1_4_macro_symbol");
+        let Ok(mut proj) = ProjectV3::create(&temp.path, "MacroCollisionProj") else {
+            panic!("create failed");
+        };
+        if let Err(e) = proj.add_module("common") {
+            panic!("add_module(common) failed: {e}");
+        }
+
+        // common 定义与首个 wait_seconds 续接标签同名的顶层函数 __cm2_wait_next_1
+        let common_mod = MissionModule {
+            id: "mod_common".to_string(),
+            name: "common".to_string(),
+            functions: vec![FunctionBlock {
+                id: "fn_c".to_string(),
+                name: "__cm2_wait_next_1".to_string(),
+                params: vec![],
+                body: BlockGraph::new(),
+            }],
+            ..MissionModule::default()
+        };
+        if let Err(e) =
+            proj.update_module_graph("common", common_mod, ViewportV3::default(), catalog)
+        {
+            panic!("update common failed: {e}");
+        }
+
+        // main 中加入 wait_seconds：实时更新预览与 save() 落盘均应避让为 __cm2_wait_next_2
+        let mut step_body = BlockGraph::new();
+        let mut n_wait = Node::new(
+            "n_w",
+            NodeKind::Macro {
+                macro_id: "wait_seconds".to_string(),
+            },
+        );
+        n_wait
+            .params
+            .insert("seconds".to_string(), ParamValue::number(1.0));
+        let _ = step_body.add_node(n_wait);
+
+        let main_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            flows: vec![MissionFlow {
+                id: "f1".to_string(),
+                name: "main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![PhaseBlock {
+                    id: "p1".to_string(),
+                    name: "step1".to_string(),
+                    params: vec![],
+                    body: step_body,
+                    local_listeners: vec![],
+                    local_functions: vec![],
+                }],
+            }],
+            ..MissionModule::default()
+        };
+        if let Err(e) = proj.update_module_graph("main", main_mod, ViewportV3::default(), catalog)
+        {
+            panic!("update main failed: {e}");
+        }
+
+        let Some(main_file) = proj.get_module("main") else {
+            panic!("main module missing");
+        };
+        let preview_code = main_file.code_text.clone();
+        assert!(preview_code.contains("__cm2_wait_next_2:"));
+        assert!(!preview_code.contains("__cm2_wait_next_1:"));
+
+        if let Err(e) = proj.save(catalog) {
+            panic!("save failed: {e}");
+        }
+        let Ok(disk_code) = std::fs::read_to_string(proj.root.join("main.code")) else {
+            panic!("read main.code failed");
+        };
+        assert_eq!(
+            normalize_newlines(&disk_code),
+            normalize_newlines(&preview_code)
+        );
+    }
+
+    #[test]
+    fn test_p2_4_open_detects_external_edit_even_when_sibling_module_invalid() {
+        use crate::graph::v3::{Node, NodeKind};
+
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p2_4_open_dirty");
+        let Ok(mut proj) = ProjectV3::create(&temp.path, "PartialInvalidProj") else {
+            panic!("create failed");
+        };
+        if let Err(e) = proj.add_module("broken") {
+            panic!("add_module(broken) failed: {e}");
+        }
+        if let Err(e) = proj.save(catalog) {
+            panic!("initial save failed: {e}");
+        }
+
+        // 让 broken.code.json 校验失败（存在未知 API 节点）
+        let mut broken_mod = MissionModule {
+            id: "mod_broken".to_string(),
+            name: "broken".to_string(),
+            ..MissionModule::default()
+        };
+        let _ = broken_mod.init.add_node(Node::new(
+            "n_bad",
+            NodeKind::ApiCall {
+                api_id: "nonexistent_api_for_p2_4".to_string(),
+            },
+        ));
+        let broken_doc = GraphDocumentV3::new(broken_mod);
+        let Ok(broken_json) = broken_doc.to_json_pretty() else {
+            panic!("serialize broken_doc failed");
+        };
+        if let Err(e) = std::fs::write(
+            proj.root.join(EDITOR_DIR).join("broken.code.json"),
+            broken_json,
+        ) {
+            panic!("write broken.code.json failed: {e}");
+        }
+
+        // 同时在磁盘上手动改写合法模块 main.code
+        let hand_edited_main = "# externally edited by modder\nLog(\"hello\")\n";
+        if let Err(e) = std::fs::write(proj.root.join("main.code"), hand_edited_main) {
+            panic!("write main.code failed: {e}");
+        }
+
+        let Ok(reopened) = ProjectV3::open(proj.root.clone(), catalog) else {
+            panic!("reopen failed");
+        };
+        let Some(main_reopened) = reopened.get_module("main") else {
+            panic!("missing main on reopen");
+        };
+        assert!(
+            main_reopened.code_text_dirty,
+            "external edit to valid main.code must be detected even if sibling broken.code.json is invalid"
+        );
+        assert_eq!(main_reopened.code_text, hand_edited_main);
     }
 }

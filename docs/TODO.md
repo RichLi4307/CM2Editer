@@ -9,10 +9,10 @@
 
 ## 当前基线（实测）
 
-- **最新代码提交**: M1.7 中层积木表达、宏降级接口底座、高质量黄金标准与 M1.6b 复审收口（待终审放行）
-- **自动化测试**: `cargo test --offline` **297 passed / 0 failed**（`src/lib.rs` 281 + 集成测试 16：`api_catalog_smoke` 4 + `doc_accuracy_test` 1 + `pipeline_integration` 4 + `v3_golden_snapshots` 7；另 1 项既有 doctest ignored）
-- **静态检查**: `cargo clippy --offline --lib`（v3 活跃模块 0 warnings，仅旧封存 UI/v2 存在 15 条既有提示）与 `cargo clippy --offline --test v3_golden_snapshots`（0 warnings）
-- **红队审计现状**: M1.6b 复审报告剩余 `P1-A` 及顺带 `P2-2`/`P2-3`/`P2-4` 已于 M1.7 一并关闭；M1.7 完成后待终审放行以解锁 M2.0/M2
+- **最新代码提交**: M1.7b 红队审计收口完成（关闭 4 P1 + 4 P2 优化，M1 全量封板就绪）
+- **自动化测试**: `cargo test --offline` **302 passed / 0 failed**（`src/lib.rs` 286 + 集成测试 16：`code_gen` 4 + `examples_verify` 1 + `json_roundtrip` 4 + `v3_golden_snapshots` 7；另 1 项既有 doctest ignored）
+- **静态检查**: `cargo clippy --offline --lib`（v3 活跃模块 0 warnings，仅旧封存 UI/v2 存在 14 条 `float_literal_f32_fallback` 与 `src/api/namespace.rs` 1 条 `redundant_clone` 既有提示）与 `cargo clippy --offline --test v3_golden_snapshots`（0 warnings）
+- **红队审计现状**: [docs/audit/2026-12-05_m1_7_redteam_audit.md](audit/2026-12-05_m1_7_redteam_audit.md) 全部 **4 P1 + 4 P2（P2-1~P2-4）** 已关闭（仅结构拆分 P2-5 延后至 M2 前评估），待快速复核后正式解锁 M2.0/M2
 
 ---
 
@@ -60,6 +60,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-06 | M1.7b | 关闭 [`docs/audit/2026-12-05_m1_7_redteam_audit.md`](audit/2026-12-05_m1_7_redteam_audit.md) 全部 **4 P1 + 4 P2（P2-1~P2-4）**：`validation.rs`/`lower.rs` 修复 `P1-1`（禁止含 `local_listeners`/`local_functions` 的阶段使用异步续接宏，并将 `phase.local_listeners` `auto_spawn` 前置至 `phase.body` 之前）与 `P1-3`（宏参数校验错误 `edge_id` 统一为 `None`）；`docs/json_schema.md` 修复 `P1-2`（对齐 `LocalizedText::ByLang`、`SettingV3` 6 变体、`ApiDefaultValue` 7 变体、`Edge.waypoints`、`Node.label`）；`project_v3.rs` 修复 `P1-4`（`update_module_graph` 改用 `lower_module_to_ast_with_symbols`）与 `P2-4`（`open()` 逐模块独立对比保留 `code_text_dirty`）；顺带完成 `P2-1`（`expr_lexer.rs` 括号栈 + `. Destroy()` 空格绕过拦截）、`P2-2`（`lower.rs` 精确过滤 14 个官方 `_` 保留名，允许用户 `_` 变量跨等待透传）与 `P2-3`（`macro_expand.rs` 缓存非常量 `wait_seconds` 时长表达式）；`cargo test --offline` **302 passed / 0 failed**（286 lib + 16 integration），v3 Clippy 0 warnings | 已完成 |
 | 2026-12-05 | M1.7 | 完成 **M1.7.1–M1.7.4** 与 M1.6b 复审剩余项（`P1-A`/`P2-2`/`P2-3`/`P2-4`）：新增 `Node.bind_local`、`PhaseBlock.local_functions`、`ParamValue::Var`/`Op(ParamExpr)`、`ScopeVars` 块级作用域表（未声明仅 `UNDECLARED_VAR` Warning）、`expr_lexer::validate_inline_expr_syntax`；新建 `src/code_gen/macro_expand.rs`（`LoweringContext`/`MacroExpander`/`WaitSecondsExpander`）并改造 `BlockLowerer` 支持续接切分（`continuation_tails`、克隆 `visited_flow`、顺序多等待不重复尾链 `terminated_by_async_macro`、分支内防穿透 `return`、跨 `Goto` 按需局部透传及禁用上下文拦截）；重建 `snapshot1_test_mission` / `snapshot2_messenger` / `snapshot3_hud_state`（含 `_state.NPCs.Count() > 0` 保护）并新增 `snapshot4_wait_macro`（4 组黄金夹具 `ParamValue::Expr` 均为 0）；定稿 `docs/json_schema.md` v3.0 与 `FlowError` IPC 序列化；`cargo test --offline`（281 lib + 16 integration = 297 passed, 0 failed），v3 活跃代码与集成测试 Clippy 0 warnings | 已完成 |
 | 2026-12-05 | M1.6b | 关闭 [`docs/audit/2026-12-01_m1_6_redteam_audit.md`](audit/2026-12-01_m1_6_redteam_audit.md) 全部 **1 P0 + 5 P1** 基础阻塞：`src/project_v3.rs` 修复 `P0-1`（外部/脏 `.code` 不写空 `.code.json`、`open` 保留磁盘外部改写并置 `code_text_dirty`）、`P1-1`（`update_module_graph` 工程符号表全校验与编译事务化提交）、`P1-2`（新增官方双形态 `MissionMetaV3`/`LocalizedText`/`SettingV3` 并通过 `Test`/`MessengerExample` 实测）与 `P1-3`（自嵌套导出拦截与大小写不敏感模块归并/判重）；`src/graph/v3/{validation,mod}.rs` 与 `src/code_gen/lower.rs` 修复 `P1-4`（`UNKNOWN_PARAM` 校验、共享 `select_best_method_overload` 防 0 参静默清空反转）；重建 `tests/fixtures/v3_golden/` 3 组黄金快照并更新 `tests/v3_golden_snapshots.rs` 修复 `P1-5`（`waitforconfirm` 监听、`chatoutput/delay` 监听、`watch_tick` 每帧监测、`lastzone=zone` 透传与全量非零画布坐标）；`cargo test --offline`（269 lib + 14 integration = 283 passed）全部通过，v3 活跃代码 Clippy 0 warnings | 已完成 |
 | 2026-12-01 | 文档 | 按 v3 新目标重整文档体系：归档 12 份已废弃的 v1/v2/egui 文档至 `docs/archive/*_20261201_v2archive.md`；升级 `AGENTS.md`（v4.0-v3-architecture）与 `README.md`；重排 `docs/TODO.md`，细化 `docs/TODO_M1_graph_kernel.md`（新增 M1.6b 基础阻塞与 M1.7 中层积木表达/宏接口底座/重建黄金标准工程计划），并在 `docs/TODO_M2_api_and_compiler.md` 新增 M2.0 标杆调研与 4 项积木设计未决问题门禁；经红队复核无误后提交 | 已完成 |

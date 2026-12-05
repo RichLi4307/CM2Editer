@@ -245,19 +245,26 @@ fn lower_mission_flow(
 
     // 嵌套阶段子标签
     for phase in &flow.phases {
-        let mut phase_body = lower_block_graph_with_ctx(
+        let mut phase_body = Vec::new();
+        // 阶段级 auto_spawn 监听器前置，防止 phase.body 内早期 return 跳过监听器启动
+        for local_listener in &phase.local_listeners {
+            if local_listener.auto_spawn {
+                phase_body.push(build_listener_spawn_stmt(local_listener, true));
+            }
+        }
+        let phase_allows_async =
+            phase.local_listeners.is_empty() && phase.local_functions.is_empty();
+        let mut body_stmts = lower_block_graph_with_ctx(
             &phase.body,
             catalog,
             "thread",
             &flow_shared_vars,
             &phase.params,
-            true,
+            phase_allows_async,
             macro_ctx,
         )?;
+        phase_body.append(&mut body_stmts);
         for local_listener in &phase.local_listeners {
-            if local_listener.auto_spawn {
-                phase_body.push(build_listener_spawn_stmt(local_listener, true));
-            }
             let listener_body = lower_block_graph_with_ctx(
                 &local_listener.body,
                 catalog,
@@ -493,7 +500,7 @@ impl<'a> BlockLowerer<'a> {
     fn record_local_var(&mut self, var: &str) {
         let trimmed = var.trim();
         if is_valid_code_ident(trimmed)
-            && !trimmed.starts_with('_')
+            && !is_builtin_reserved_var(trimmed)
             && !self.flow_shared_vars.contains(trimmed)
             && !self.local_defined_vars.iter().any(|existing| existing == trimmed)
         {
@@ -1625,6 +1632,26 @@ fn sanitize_var_name(raw: &str) -> String {
         out.insert_str(0, "v_");
     }
     out
+}
+
+fn is_builtin_reserved_var(ident: &str) -> bool {
+    matches!(
+        ident,
+        "_state"
+            | "_this"
+            | "_args"
+            | "_timediff"
+            | "_time"
+            | "_stagechanged"
+            | "_save"
+            | "_settings"
+            | "_mod"
+            | "_mods"
+            | "_name"
+            | "_result"
+            | "_eventdata"
+            | "_eventname"
+    )
 }
 
 #[cfg(test)]
@@ -3586,6 +3613,213 @@ main:
 \t\t\tif __cm2_wait_t_1 >= 2
 \t\t\t\t__cm2_wait_h_1 = null
 \t\t\t\tthread.Goto(\"__cm2_wait_next_1\")
+";
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn test_p1_1_phase_auto_spawn_precedes_early_return_and_blocks_macro_with_local_labels() {
+        let catalog = ApiCatalog::global();
+
+        // 1) auto_spawn: true 局部监听器置于 phase.body 之前，不被 early return 跳过
+        let mut body_ret = BlockGraph::new();
+        let _ = body_ret.add_node(Node::new("n_ret", NodeKind::Return { has_value: false }));
+        let mod_ret = MissionModule {
+            id: "m_ret".to_string(),
+            name: "main".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "f1".to_string(),
+                name: "main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![PhaseBlock {
+                    id: "p1".to_string(),
+                    name: "step1".to_string(),
+                    params: vec![],
+                    body: body_ret,
+                    local_listeners: vec![ListenerBlock {
+                        id: "ll1".to_string(),
+                        name: "tick".to_string(),
+                        kind: SpawnListenerKind::Listener,
+                        event_name: None,
+                        auto_spawn: true,
+                        var_name: Some("tick_h".to_string()),
+                        params: vec![],
+                        body: BlockGraph::new(),
+                    }],
+                    local_functions: vec![],
+                }],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+        let Ok(code_ret) = compile_module(&mod_ret, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected_ret = "\
+main_thread = CreateThread(\"main\")
+
+main:
+\tLocal(\"thread\", _this)
+\tthread.Goto(\"step1\")
+\tstep1:
+\t\tLocal(\"tick_h\", CreateListener(\"tick\"))
+\t\treturn
+\t\ttick:
+";
+        assert_eq!(code_ret, expected_ret);
+
+        // 2) 同阶段有 local_listeners 时禁止 wait_seconds
+        let mut body_wait = BlockGraph::new();
+        let mut n_w = Node::new(
+            "n_w",
+            NodeKind::Macro {
+                macro_id: "wait_seconds".to_string(),
+            },
+        );
+        n_w.params
+            .insert("seconds".to_string(), ParamValue::number(1.0));
+        let _ = body_wait.add_node(n_w);
+        let mod_blocked = MissionModule {
+            id: "m_blk".to_string(),
+            name: "main".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "f1".to_string(),
+                name: "main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![PhaseBlock {
+                    id: "p1".to_string(),
+                    name: "step1".to_string(),
+                    params: vec![],
+                    body: body_wait,
+                    local_listeners: vec![ListenerBlock {
+                        id: "ll1".to_string(),
+                        name: "tick".to_string(),
+                        kind: SpawnListenerKind::Listener,
+                        event_name: None,
+                        auto_spawn: false,
+                        var_name: None,
+                        params: vec![],
+                        body: BlockGraph::new(),
+                    }],
+                    local_functions: vec![],
+                }],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+        let Err(err_blk) = compile_module(&mod_blocked, catalog) else {
+            panic!("expected INVALID_ASYNC_MACRO_CONTEXT");
+        };
+        assert!(err_blk.to_string().contains("INVALID_ASYNC_MACRO_CONTEXT"));
+    }
+
+    #[test]
+    fn test_p2_2_and_p2_3_underscore_user_var_passthrough_and_non_literal_wait_cache() {
+        let catalog = ApiCatalog::global();
+        let mut step_body = BlockGraph::new();
+
+        let mut n_set = Node::new(
+            "n_set",
+            NodeKind::SetVar {
+                target: "_delay_msg".to_string(),
+                op: GraphAssignOp::Assign,
+            },
+        );
+        n_set
+            .params
+            .insert("value".to_string(), ParamValue::string("Done"));
+
+        let mut n_wait = Node::new(
+            "n_wait",
+            NodeKind::Macro {
+                macro_id: "wait_seconds".to_string(),
+            },
+        );
+        n_wait.params.insert(
+            "seconds".to_string(),
+            ParamValue::binary(
+                ParamBinaryOp::Add,
+                ParamValue::var("base_sec"),
+                ParamValue::number(1.0),
+            ),
+        );
+
+        let mut n_log = Node::new(
+            "n_log",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_log
+            .params
+            .insert("output".to_string(), ParamValue::var("_delay_msg"));
+
+        for n in [n_set, n_wait, n_log] {
+            let _ = step_body.add_node(n);
+        }
+        let _ = step_body.add_edge(Edge::flow("e1", "n_set", "out_flow", "n_wait", "in_flow"));
+        let _ = step_body.add_edge(Edge::flow("e2", "n_wait", "out_flow", "n_log", "in_flow"));
+
+        let module = MissionModule {
+            id: "mod_p2".to_string(),
+            name: "main".to_string(),
+            init: BlockGraph::new(),
+            flows: vec![MissionFlow {
+                id: "f_p2".to_string(),
+                name: "main".to_string(),
+                var_name: "main_thread".to_string(),
+                auto_start: true,
+                shared_vars: vec![SharedVarDecl {
+                    name: "base_sec".to_string(),
+                    init: ParamValue::number(2.0),
+                }],
+                init_body: BlockGraph::new(),
+                local_listeners: vec![],
+                phases: vec![PhaseBlock {
+                    id: "p1".to_string(),
+                    name: "step1".to_string(),
+                    params: vec![],
+                    body: step_body,
+                    local_listeners: vec![],
+                    local_functions: vec![],
+                }],
+            }],
+            functions: vec![],
+            listeners: vec![],
+        };
+
+        let Ok(code) = compile_module(&module, catalog) else {
+            panic!("compile_module failed");
+        };
+        let expected = "\
+main_thread = CreateThread(\"main\")
+
+main:
+\tLocal(\"thread\", _this)
+\tLocal(\"base_sec\", 2)
+\tthread.Goto(\"step1\")
+\tstep1:
+\t\t_delay_msg = \"Done\"
+\t\tLocal(\"__cm2_wait_t_1\", 0)
+\t\tLocal(\"__cm2_wait_d_1\", base_sec + 1)
+\t\tLocal(\"__cm2_wait_h_1\", CreateListenerLocal(\"__cm2_wait_l_1\"))
+\t\t__cm2_wait_l_1:
+\t\t\t__cm2_wait_t_1 += _timediff
+\t\t\tif __cm2_wait_t_1 >= __cm2_wait_d_1
+\t\t\t\t__cm2_wait_h_1 = null
+\t\t\t\tthread.Goto(\"__cm2_wait_next_1\", _delay_msg=_delay_msg)
+\t__cm2_wait_next_1:
+\t\tLog(_delay_msg)
 ";
         assert_eq!(code, expected);
     }

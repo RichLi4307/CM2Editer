@@ -24,11 +24,11 @@ MyMission/
 - **`meta.json` 可选性与双形态本地化文本**：
   - 未包含 `meta.json` 的工程加载后 `meta == None`，保存时不会凭空生成 `meta.json`；
   - 存在时解析为 `MissionMetaV3`：
-    - `title: Option<LocalizedText>`、`description: Option<LocalizedText>` 同时支持单字符串（`Plain(String)`，例如 `"My Mod"`）与多语言对象（`Map(BTreeMap<String, String>)`，例如 `{ "En": "...", "Sc": "..." }`）；
-    - `settings: Vec<SettingV3>`（`Boolean` / `Number` / `String` / `Options` 配置项）；
+    - `title: Option<LocalizedText>`、`description: Option<LocalizedText>` 同时支持单字符串（`Plain(String)`，例如 `"My Mod"`）与多语言对象（`ByLang(BTreeMap<String, String>)`，例如 `{ "En": "...", "Sc": "..." }`）；
+    - `settings: Vec<SettingV3>`（`#[serde(tag = "type", rename_all = "PascalCase")]` 含 6 种官方配置变体：`Label` / `Integer` / `Float` / `Boolean` / `String` / `Enum`，含 `name`、`title`、`minvalue`、`maxvalue`、`options`、`default` 及 `#[serde(flatten)] extra` 透传）；
     - `extra: BTreeMap<String, serde_json::Value>` 通过 `#[serde(flatten)]` 透传未知字段。
 - **`code_text_dirty` 防覆盖红线**：
-  - `open()` 对存在 `.code.json` 的模块执行“图编译输出与磁盘 `.code` 文本”逐模块独立对比；若磁盘文件被外部手写修改，标记 `code_text_dirty = true`；
+  - `open()` 对存在 `.code.json` 的每个合法模块独立执行“图编译输出与磁盘 `.code` 文本”对比（同工程内其他损坏模块不会屏蔽健康模块的外部修改检测）；若磁盘文件被外部手写修改，标记 `code_text_dirty = true`；
   - 对无 `.code.json` 的纯手写 `.code` 文件，仅载入原文与标注 `code_text_dirty = true`，**严禁**生成空 `.code.json` 或在保存时覆盖未图化的手写原文。
 - **导出安全边界 (`export`)**：
   - 严格拒绝指向工作区内部的导出路径（lexical `.`/`..` 折叠 + 祖先规范化校验），防止自覆盖或删除源码；
@@ -89,7 +89,7 @@ MyMission/
 ### 4.1 `BlockGraph` 与 `Edge`
 
 - `BlockGraph`：`{ "nodes": Vec<Node>, "edges": Vec<Edge> }`
-- `Edge`：`{ "id": String, "kind": "Flow" | "Data", "from": { "node": String, "port": String }, "to": { "node": String, "port": String } }`
+- `Edge`：`{ "id": String, "kind": "Flow" | "Data", "from": { "node": String, "port": String }, "to": { "node": String, "port": String }, "waypoints": Vec<Vec2> }`
   - `Flow` 边连接控制流输出端口与下游节点的 `in_flow`；
   - `Data` 边连接上游数据输出端口与下游数据输入端口；也可直接在节点 `params` 中使用 `ParamValue::Ref`。
 
@@ -103,6 +103,7 @@ MyMission/
 | `result_var` | `Option<String>` | 可选绑定变量名（未设但在下游被引用时编译器生成临时变量） |
 | `bind_local` | `bool` | 默认 `false`；为 `true` 且 `result_var` 非空时，流式调用编译为 `Local("<result_var>", expr)` 以阻断向上透写 |
 | `params` | `BTreeMap<String, ParamValue>` | 按端口名有序存储的静态参数 / 变量点选 / 结构化表达式 / 逃生舱映射 |
+| `label` | `Option<String>` | 可选节点画布显示标签 |
 
 ### 4.3 `NodeKind` 全集（`#[serde(tag = "kind")]`）
 
@@ -123,7 +124,7 @@ MyMission/
 | `"SpawnListener"` | `listener_kind: SpawnListenerKind`, `target_label: Option<String>`, `event_name: Option<String>` | 创建并必须绑定句柄的监听器节点 |
 | `"LiteralOrExpr"` | `value_type: PortType` | 纯数据常量/表达式供应节点 |
 | `"StateQuery"` | `query: StateQueryKind` | `_state` 结构化查询（`StatePath` / `CheckCosplay` / `CheckAdultToy` / `CheckHandcuffs`） |
-| `"Macro"` | `macro_id: String` | 编译期宏展开节点（M1.7 内置异步续接探针宏 `wait_seconds(seconds)`；仅限阶段体或无阶段 `init_body`，禁止处于循环/函数/监听器或有阶段的 `init_body` 中） |
+| `"Macro"` | `macro_id: String` | 编译期宏展开节点（M1.7 内置异步续接探针宏 `wait_seconds(seconds)`；仅限不含 `local_listeners` / `local_functions` 的阶段体或无阶段 `init_body`，禁止处于循环/函数/监听器、有阶段 `init_body` 或带局部标签的阶段中） |
 | `"RawCode"` | `lines: Vec<String>` | 原样代码行逃生舱（禁止作为常规节点替代品滥用） |
 | `"Comment"` | `text: String` | 画布注释节点（不参与校验拓扑与编译） |
 | `"Group"` | `title: String`, `size: Vec2` | 画布分组框节点（不参与校验拓扑与编译） |
@@ -137,7 +138,7 @@ MyMission/
 | `kind` | `value` 负载 | 用途与校验行为 |
 |---|---|---|
 | `"Null"` | 无（省略 `value`） | `.code` 字面量 `null` |
-| `"Literal"` | `ApiDefaultValue`（tagged：`Bool`/`Number`/`Int`/`String`） | 强类型常量字面量 |
+| `"Literal"` | `ApiDefaultValue`（tagged：`Null` / `Bool` / `Number` / `String` / `Vec3` / `Quat` / `Color`） | 强类型常量字面量 |
 | `"Ref"` | `{ "node": String, "port": String }` | 显式引用同图内上游节点输出端口 |
 | `"Var"` | `String` | 中层积木：点选当前作用域变量（如 `"hud"`, `"timer"`, `"_timediff"`, `"_eventdata"`）。合法标识符未声明时仅产生 `Warning("UNDECLARED_VAR")`，已知类型不兼容则报 `Error("TYPE_MISMATCH")` |
 | `"Op"` | `ParamExpr` | 中层积木：结构化单层/嵌套运算与属性/下标访问（详见 §5.1） |

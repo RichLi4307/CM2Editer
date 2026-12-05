@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1.7b：关闭红队审计全部 4 项 P1 与 4 项 P2 优化）
+
+- **P1-1（`PhaseBlock` 局部标签与 `wait_seconds` 作用域隔离 + `auto_spawn` 前置，`src/graph/v3/validation.rs`、`src/code_gen/lower.rs`）**：
+  - `validate_mission_flow` 与 `lower_mission_flow` 对包含 `local_listeners` 或 `local_functions` 的阶段禁止异步续接宏（报错 `INVALID_ASYNC_MACRO_CONTEXT`），防止续接子标签切出阶段后找不到局部子标签；
+  - 将 `phase.local_listeners` 的 `auto_spawn: true` 语句前置至 `phase.body` 之前，避免 `If` 分支内早期 `return` 跳过监听启动。
+- **P1-2（对齐 `docs/json_schema.md` v3.0 权威契约）**：
+  - 修正 `LocalizedText`（`Plain` / `ByLang`）、`SettingV3`（`Label`/`Integer`/`Float`/`Boolean`/`String`/`Enum`）与 `ApiDefaultValue`（`Null`/`Bool`/`Number`/`String`/`Vec3`/`Quat`/`Color`）变体名，并补齐 `Edge.waypoints`、`Node.label`、`NodeKind::Macro` 约束与 `ProjectV3::open()` 逐模块比对说明。
+- **P1-3（`NodeKind::Macro` 报错清理 `edge_id`，`src/graph/v3/validation.rs`）**：
+  - 宏缺失必填参数、类型不匹配与未知参数诊断将第 5 个参数 `edge_id` 统一设为 `None`，避免把参数名误写入边定位字段。
+- **P1-4 & P2-4（多文件宏符号表防碰撞与 `open()` 逐模块外部修改检测，`src/project_v3.rs`）**：
+  - `update_module_graph` 改用 `lower_module_to_ast_with_symbols(..., &symbols)`，保证画布实时预览与 `save()` 落盘结果完全一致；
+  - `ProjectV3::open` 移除全工程校验门控，改为按跨文件符号表逐模块独立校验编译并比对磁盘 `.code`，防止兄弟模块报错屏蔽正常模块的 `code_text_dirty` 检测。
+- **P2-1 / P2-2 / P2-3 优化收口**：
+  - [expr_lexer.rs](file:///c:/Workshop/CODE/CM2Editer/src/graph/v3/expr_lexer.rs) 改用 `Vec<char>` 定界栈拦截 `foo(arr[0)]` / `arr[(0])` 交叉括号，并拦截 `obj . Destroy()` 等点号空格绕过；
+  - [lower.rs](file:///c:/Workshop/CODE/CM2Editer/src/code_gen/lower.rs) `record_local_var` 改按 14 个官方内置 `_` 全局/局部保留名精确过滤，支持用户自定义下划线变量（如 `_delay_msg`）跨 `wait_seconds` 透传；
+  - [macro_expand.rs](file:///c:/Workshop/CODE/CM2Editer/src/code_gen/macro_expand.rs) 对非数字/标识符时长参数预先缓存至 `Local("__cm2_wait_d_k", expr)`，避免每帧监听器重复求值。
+
 ### 新增（v3 M1.7：中层积木表达、宏降级接口底座、高质量黄金标准与 M1.6b 复审收口）
 
 - **M1.6b 复审收口与 IPC 错误可序列化（`src/error.rs`、`src/project_v3.rs`）**：

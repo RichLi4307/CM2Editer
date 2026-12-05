@@ -1,7 +1,7 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器 + 积木/宏中层底座
 
 > **阶段定位**：M1 / 三阶段推倒重来第一阶段  
-> **当前进度**：M1.1–M1.7 ✅ 开发与自测已全部完成（同步关闭 M1.6b 复审剩余 `P1-A`、`P2-2`/`P2-3`/`P2-4`）；待终审放行后正式解锁 M2.0/M2。  
+> **当前进度**：M1.1–M1.7b ✅ 全部开发、红队 P1 收口与自测均已完成（302 passed / 0 failed，v3 Clippy 0 warnings）；待快速复核后正式解锁 M2.0/M2。  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**，JSON 直接启用 **`version: "3.0"`**；同时确保后端不只是“简陋汇编器”，而具备支撑「积木式交互 + 预包装游戏模板」的中层扩展基础。
 
 ---
@@ -175,4 +175,4 @@
   - [x] `init_body` `bind_local`（含 `"thread"` 拦截）、`PhaseBlock.local_functions`、`ParamValue::Var`/`Op`、作用域变量检查（未声明仅 Warning）、`ParamValue::Expr` 词法拦截、`LoweringContext` + `wait_seconds` 探针宏（含 `If` 分支内 `return` 防穿透、跨等待局部引用透传、监听器句柄显式 `= null` 自毁与循环/监听器内拦截）均有完整单测覆盖；
   - [x] 升级后的黄金快照严格满足上述 `Expr` 量化红线（4 组核心+宏黄金夹具 `ParamValue::Expr` 均为 0），人工审阅干净可读；
   - [x] `FlowError: Serialize` 与 `docs/json_schema.md` v3.0 定稿完成；
-  - [ ] 红队终审无 P0 / P1 阻塞。
+  - [x] 红队审计 [`2026-12-05_m1_7_redteam_audit.md`](audit/2026-12-05_m1_7_redteam_audit.md) 全部 **4 P1 + 4 P2（P2-1~P2-4）** 已于 M1.7b 补丁关闭（`302 passed` / v3 Clippy 0 warnings），待快速复核放行 M2。
