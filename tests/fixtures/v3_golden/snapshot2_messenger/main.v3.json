@@ -42,8 +42,8 @@
                     "method": "Add"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 280.0
                   },
                   "params": {
                     "orientation": {
@@ -89,8 +89,8 @@
                     "api_id": "create_list"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 280.0
                   },
                   "params": {
                     "items": {
@@ -124,8 +124,8 @@
                     "method": "SetButtons"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 280.0
                   },
                   "params": {
                     "target": {
@@ -145,8 +145,8 @@
                     "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 280.0
                   },
                   "params": {},
                   "label": null,
@@ -213,8 +213,8 @@
                         "elseif_count": 1
                       },
                       "position": {
-                        "x": 0.0,
-                        "y": 0.0
+                        "x": 220.0,
+                        "y": 370.0
                       },
                       "params": {
                         "cond": {
@@ -237,8 +237,8 @@
                         "target_label": "step2"
                       },
                       "position": {
-                        "x": 0.0,
-                        "y": 0.0
+                        "x": 480.0,
+                        "y": 370.0
                       },
                       "params": {},
                       "label": null,
@@ -252,8 +252,8 @@
                         "target_label": "step_skip"
                       },
                       "position": {
-                        "x": 0.0,
-                        "y": 0.0
+                        "x": 740.0,
+                        "y": 370.0
                       },
                       "params": {},
                       "label": null,
@@ -306,8 +306,8 @@
                     "method": "SetButtons"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 460.0
                   },
                   "params": {
                     "target": {
@@ -325,8 +325,8 @@
                     "api_id": "create_list"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 460.0
                   },
                   "params": {},
                   "label": null,
@@ -340,8 +340,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 460.0
                   },
                   "params": {},
                   "label": null,
@@ -354,8 +354,8 @@
                     "api_id": "create_list"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 460.0
                   },
                   "params": {
                     "named_items": {
@@ -412,8 +412,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 1200.0,
+                    "y": 460.0
                   },
                   "params": {
                     "value": {
@@ -435,8 +435,8 @@
                     "target_label": "chatoutput"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 610.0
                   },
                   "params": {
                     "params": {
@@ -546,8 +546,8 @@
                     "api_id": "create_gallery"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 640.0
                   },
                   "params": {
                     "callback_function": {
@@ -569,8 +569,8 @@
                     "method": "Show"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 640.0
                   },
                   "params": {
                     "multiselect": {
@@ -589,95 +589,20 @@
                   "result_var": null
                 },
                 {
-                  "id": "s3_snap",
+                  "id": "s3_wfc",
                   "kind": {
-                    "kind": "ApiCall",
-                    "api_id": "create_snapshot"
+                    "kind": "SpawnListener",
+                    "listener_kind": "Listener",
+                    "target_label": "waitforconfirm",
+                    "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 640.0
                   },
-                  "params": {
-                    "direction": {
-                      "kind": "Expr",
-                      "value": "Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3))"
-                    },
-                    "fov": {
-                      "kind": "Literal",
-                      "value": {
-                        "kind": "Number",
-                        "value": 60.0
-                      }
-                    },
-                    "height": {
-                      "kind": "Literal",
-                      "value": {
-                        "kind": "Number",
-                        "value": -1.0
-                      }
-                    },
-                    "position": {
-                      "kind": "Expr",
-                      "value": "Vector3Sub(_state.CameraTarget.Crotch, Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3)))"
-                    },
-                    "width": {
-                      "kind": "Literal",
-                      "value": {
-                        "kind": "Number",
-                        "value": 864.0
-                      }
-                    }
-                  },
+                  "params": {},
                   "label": null,
-                  "result_var": "snapshotobject"
-                },
-                {
-                  "id": "s3_goto",
-                  "kind": {
-                    "kind": "Goto",
-                    "thread_expr": null,
-                    "target_label": "step4"
-                  },
-                  "position": {
-                    "x": 0.0,
-                    "y": 0.0
-                  },
-                  "params": {
-                    "params": {
-                      "kind": "Map",
-                      "value": [
-                        [
-                          "sso",
-                          {
-                            "kind": "Expr",
-                            "value": "snapshotobject"
-                          }
-                        ]
-                      ]
-                    }
-                  },
-                  "label": null,
-                  "result_var": null
-                },
-                {
-                  "id": "s3_clean",
-                  "kind": {
-                    "kind": "SetVar",
-                    "target": "gallery",
-                    "op": "Assign"
-                  },
-                  "position": {
-                    "x": 0.0,
-                    "y": 0.0
-                  },
-                  "params": {
-                    "value": {
-                      "kind": "Null"
-                    }
-                  },
-                  "label": null,
-                  "result_var": null
+                  "result_var": "wait_confirm"
                 }
               ],
               "edges": [
@@ -702,40 +627,351 @@
                     "port": "out_flow"
                   },
                   "to": {
-                    "node": "s3_snap",
-                    "port": "in_flow"
-                  },
-                  "waypoints": []
-                },
-                {
-                  "id": "s3_2",
-                  "kind": "Flow",
-                  "from": {
-                    "node": "s3_snap",
-                    "port": "out_flow"
-                  },
-                  "to": {
-                    "node": "s3_goto",
-                    "port": "in_flow"
-                  },
-                  "waypoints": []
-                },
-                {
-                  "id": "s3_3",
-                  "kind": "Flow",
-                  "from": {
-                    "node": "s3_goto",
-                    "port": "out_flow"
-                  },
-                  "to": {
-                    "node": "s3_clean",
+                    "node": "s3_wfc",
                     "port": "in_flow"
                   },
                   "waypoints": []
                 }
               ]
             },
-            "local_listeners": []
+            "local_listeners": [
+              {
+                "id": "lst_wfc",
+                "name": "waitforconfirm",
+                "kind": "Listener",
+                "event_name": null,
+                "auto_spawn": false,
+                "var_name": null,
+                "params": [],
+                "body": {
+                  "nodes": [
+                    {
+                      "id": "wfc_chk",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "Gallery",
+                        "method": "Confirmed"
+                      },
+                      "position": {
+                        "x": 220.0,
+                        "y": 730.0
+                      },
+                      "params": {
+                        "target": {
+                          "kind": "Expr",
+                          "value": "gallery"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_if",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 0
+                      },
+                      "position": {
+                        "x": 480.0,
+                        "y": 730.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_get",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "Gallery",
+                        "method": "GetSelection"
+                      },
+                      "position": {
+                        "x": 740.0,
+                        "y": 730.0
+                      },
+                      "params": {
+                        "target": {
+                          "kind": "Expr",
+                          "value": "gallery"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_sel",
+                      "kind": {
+                        "kind": "SetVar",
+                        "target": "selection",
+                        "op": "Assign"
+                      },
+                      "position": {
+                        "x": 1000.0,
+                        "y": 730.0
+                      },
+                      "params": {},
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_cnt",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 0
+                      },
+                      "position": {
+                        "x": 1260.0,
+                        "y": 730.0
+                      },
+                      "params": {
+                        "cond": {
+                          "kind": "Expr",
+                          "value": "selection.Count() > 0"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_add",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "MessengerChat",
+                        "method": "Add"
+                      },
+                      "position": {
+                        "x": 220.0,
+                        "y": 880.0
+                      },
+                      "params": {
+                        "orientation": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "String",
+                            "value": "Right"
+                          }
+                        },
+                        "silent": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Bool",
+                            "value": true
+                          }
+                        },
+                        "target": {
+                          "kind": "Expr",
+                          "value": "chat"
+                        },
+                        "text": {
+                          "kind": "Expr",
+                          "value": "selection[\"0\"]"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_snap",
+                      "kind": {
+                        "kind": "ApiCall",
+                        "api_id": "create_snapshot"
+                      },
+                      "position": {
+                        "x": 480.0,
+                        "y": 880.0
+                      },
+                      "params": {
+                        "direction": {
+                          "kind": "Expr",
+                          "value": "Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3))"
+                        },
+                        "fov": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Number",
+                            "value": 60.0
+                          }
+                        },
+                        "height": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Number",
+                            "value": -1.0
+                          }
+                        },
+                        "position": {
+                          "kind": "Expr",
+                          "value": "Vector3Sub(_state.CameraTarget.Crotch, Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3)))"
+                        },
+                        "width": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Number",
+                            "value": 864.0
+                          }
+                        }
+                      },
+                      "label": null,
+                      "result_var": "snapshotobject"
+                    },
+                    {
+                      "id": "wfc_goto",
+                      "kind": {
+                        "kind": "Goto",
+                        "thread_expr": null,
+                        "target_label": "step4"
+                      },
+                      "position": {
+                        "x": 740.0,
+                        "y": 880.0
+                      },
+                      "params": {
+                        "params": {
+                          "kind": "Map",
+                          "value": [
+                            [
+                              "sso",
+                              {
+                                "kind": "Expr",
+                                "value": "snapshotobject"
+                              }
+                            ]
+                          ]
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "wfc_clean",
+                      "kind": {
+                        "kind": "SetVar",
+                        "target": "gallery",
+                        "op": "Assign"
+                      },
+                      "position": {
+                        "x": 1000.0,
+                        "y": 880.0
+                      },
+                      "params": {
+                        "value": {
+                          "kind": "Null"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    }
+                  ],
+                  "edges": [
+                    {
+                      "id": "wfc_d1",
+                      "kind": "Data",
+                      "from": {
+                        "node": "wfc_chk",
+                        "port": "out_confirmed"
+                      },
+                      "to": {
+                        "node": "wfc_if",
+                        "port": "cond"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_d2",
+                      "kind": "Data",
+                      "from": {
+                        "node": "wfc_get",
+                        "port": "out_selection"
+                      },
+                      "to": {
+                        "node": "wfc_sel",
+                        "port": "value"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_f1",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_if",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "wfc_sel",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_f2",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_sel",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wfc_cnt",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_f3",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_cnt",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "wfc_add",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_chain_0",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_add",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wfc_snap",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_chain_1",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_snap",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wfc_goto",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "wfc_chain_2",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "wfc_goto",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "wfc_clean",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    }
+                  ]
+                }
+              }
+            ]
           },
           {
             "id": "p_s4",
@@ -753,8 +989,8 @@
                     "method": "Save"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 820.0
                   },
                   "params": {
                     "hidden": {
@@ -780,8 +1016,8 @@
                     "method": "Add"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 820.0
                   },
                   "params": {
                     "orientation": {
@@ -824,8 +1060,8 @@
                     "api_id": "delete_snapshot"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 820.0
                   },
                   "params": {
                     "image_reference": {
@@ -844,8 +1080,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 820.0
                   },
                   "params": {
                     "value": {
@@ -914,8 +1150,8 @@
                     "method": "SetButtons"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 1000.0
                   },
                   "params": {
                     "target": {
@@ -934,8 +1170,8 @@
                     "method": "Add"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 1000.0
                   },
                   "params": {
                     "orientation": {
@@ -1004,169 +1240,291 @@
             "body": {
               "nodes": [
                 {
-                  "id": "co_add",
+                  "id": "co_lst",
                   "kind": {
-                    "kind": "MethodCall",
-                    "object_type": "MessengerChat",
-                    "method": "Add"
+                    "kind": "SpawnListener",
+                    "listener_kind": "Listener",
+                    "target_label": "delay",
+                    "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
-                  },
-                  "params": {
-                    "orientation": {
-                      "kind": "Expr",
-                      "value": "data[index].align"
-                    },
-                    "silent": {
-                      "kind": "Literal",
-                      "value": {
-                        "kind": "Bool",
-                        "value": true
-                      }
-                    },
-                    "target": {
-                      "kind": "Expr",
-                      "value": "chat"
-                    },
-                    "text": {
-                      "kind": "Expr",
-                      "value": "data[index].text"
-                    },
-                    "user": {
-                      "kind": "Expr",
-                      "value": "data[index].user"
-                    }
-                  },
-                  "label": null,
-                  "result_var": null
-                },
-                {
-                  "id": "co_if",
-                  "kind": {
-                    "kind": "If",
-                    "elseif_count": 0
-                  },
-                  "position": {
-                    "x": 0.0,
-                    "y": 0.0
-                  },
-                  "params": {
-                    "cond": {
-                      "kind": "Expr",
-                      "value": "data[index + 1] != null"
-                    }
-                  },
-                  "label": null,
-                  "result_var": null
-                },
-                {
-                  "id": "co_loop",
-                  "kind": {
-                    "kind": "Goto",
-                    "thread_expr": null,
-                    "target_label": "chatoutput"
-                  },
-                  "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 1180.0
                   },
                   "params": {
                     "params": {
                       "kind": "Map",
                       "value": [
                         [
-                          "data",
+                          "duration",
                           {
                             "kind": "Expr",
-                            "value": "data"
+                            "value": "data[index].delay"
                           }
                         ],
                         [
-                          "index",
+                          "elapsed",
                           {
-                            "kind": "Expr",
-                            "value": "index + 1"
-                          }
-                        ],
-                        [
-                          "nextstep",
-                          {
-                            "kind": "Expr",
-                            "value": "nextstep"
+                            "kind": "Literal",
+                            "value": {
+                              "kind": "Number",
+                              "value": 0.0
+                            }
                           }
                         ]
                       ]
                     }
                   },
                   "label": null,
-                  "result_var": null
-                },
-                {
-                  "id": "co_next",
-                  "kind": {
-                    "kind": "Goto",
-                    "thread_expr": null,
-                    "target_label": null
-                  },
-                  "position": {
-                    "x": 0.0,
-                    "y": 0.0
-                  },
-                  "params": {
-                    "label": {
-                      "kind": "Expr",
-                      "value": "nextstep"
-                    }
-                  },
-                  "label": null,
-                  "result_var": null
+                  "result_var": "listener"
                 }
               ],
-              "edges": [
-                {
-                  "id": "co_e1",
-                  "kind": "Flow",
-                  "from": {
-                    "node": "co_add",
-                    "port": "out_flow"
-                  },
-                  "to": {
-                    "node": "co_if",
-                    "port": "in_flow"
-                  },
-                  "waypoints": []
-                },
-                {
-                  "id": "co_et",
-                  "kind": "Flow",
-                  "from": {
-                    "node": "co_if",
-                    "port": "out_true"
-                  },
-                  "to": {
-                    "node": "co_loop",
-                    "port": "in_flow"
-                  },
-                  "waypoints": []
-                },
-                {
-                  "id": "co_ef",
-                  "kind": "Flow",
-                  "from": {
-                    "node": "co_if",
-                    "port": "out_false"
-                  },
-                  "to": {
-                    "node": "co_next",
-                    "port": "in_flow"
-                  },
-                  "waypoints": []
-                }
-              ]
+              "edges": []
             },
-            "local_listeners": []
+            "local_listeners": [
+              {
+                "id": "lst_delay",
+                "name": "delay",
+                "kind": "Listener",
+                "event_name": null,
+                "auto_spawn": false,
+                "var_name": null,
+                "params": [
+                  "duration",
+                  "elapsed"
+                ],
+                "body": {
+                  "nodes": [
+                    {
+                      "id": "dl_t",
+                      "kind": {
+                        "kind": "SetVar",
+                        "target": "elapsed",
+                        "op": "AddAssign"
+                      },
+                      "position": {
+                        "x": 220.0,
+                        "y": 1270.0
+                      },
+                      "params": {
+                        "value": {
+                          "kind": "Expr",
+                          "value": "_timediff"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "dl_ift",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 0
+                      },
+                      "position": {
+                        "x": 480.0,
+                        "y": 1270.0
+                      },
+                      "params": {
+                        "cond": {
+                          "kind": "Expr",
+                          "value": "elapsed > duration"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "dl_chat",
+                      "kind": {
+                        "kind": "MethodCall",
+                        "object_type": "MessengerChat",
+                        "method": "Add"
+                      },
+                      "position": {
+                        "x": 740.0,
+                        "y": 1270.0
+                      },
+                      "params": {
+                        "orientation": {
+                          "kind": "Expr",
+                          "value": "data[index].align"
+                        },
+                        "silent": {
+                          "kind": "Literal",
+                          "value": {
+                            "kind": "Bool",
+                            "value": true
+                          }
+                        },
+                        "target": {
+                          "kind": "Expr",
+                          "value": "chat"
+                        },
+                        "text": {
+                          "kind": "Expr",
+                          "value": "data[index].text"
+                        },
+                        "user": {
+                          "kind": "Expr",
+                          "value": "data[index].user"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "dl_ifn",
+                      "kind": {
+                        "kind": "If",
+                        "elseif_count": 0
+                      },
+                      "position": {
+                        "x": 1000.0,
+                        "y": 1270.0
+                      },
+                      "params": {
+                        "cond": {
+                          "kind": "Expr",
+                          "value": "data[index + 1] != null"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "dl_loop",
+                      "kind": {
+                        "kind": "Goto",
+                        "thread_expr": null,
+                        "target_label": "chatoutput"
+                      },
+                      "position": {
+                        "x": 1260.0,
+                        "y": 1270.0
+                      },
+                      "params": {
+                        "params": {
+                          "kind": "Map",
+                          "value": [
+                            [
+                              "data",
+                              {
+                                "kind": "Expr",
+                                "value": "data"
+                              }
+                            ],
+                            [
+                              "index",
+                              {
+                                "kind": "Expr",
+                                "value": "index + 1"
+                              }
+                            ],
+                            [
+                              "nextstep",
+                              {
+                                "kind": "Expr",
+                                "value": "nextstep"
+                              }
+                            ]
+                          ]
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    },
+                    {
+                      "id": "dl_next",
+                      "kind": {
+                        "kind": "Goto",
+                        "thread_expr": null,
+                        "target_label": null
+                      },
+                      "position": {
+                        "x": 220.0,
+                        "y": 1420.0
+                      },
+                      "params": {
+                        "label": {
+                          "kind": "Expr",
+                          "value": "nextstep"
+                        }
+                      },
+                      "label": null,
+                      "result_var": null
+                    }
+                  ],
+                  "edges": [
+                    {
+                      "id": "dl_e1",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "dl_t",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "dl_ift",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "dl_e2",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "dl_ift",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "dl_chat",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "dl_e3",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "dl_chat",
+                        "port": "out_flow"
+                      },
+                      "to": {
+                        "node": "dl_ifn",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "dl_e4",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "dl_ifn",
+                        "port": "out_true"
+                      },
+                      "to": {
+                        "node": "dl_loop",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    },
+                    {
+                      "id": "dl_e5",
+                      "kind": "Flow",
+                      "from": {
+                        "node": "dl_ifn",
+                        "port": "out_false"
+                      },
+                      "to": {
+                        "node": "dl_next",
+                        "port": "in_flow"
+                      },
+                      "waypoints": []
+                    }
+                  ]
+                }
+              }
+            ]
           }
         ]
       }
@@ -1187,8 +1545,8 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 120.0
               },
               "params": {
                 "cond": {
@@ -1206,8 +1564,8 @@
                 "has_value": true
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 120.0
               },
               "params": {
                 "value": {
@@ -1228,8 +1586,8 @@
                 "has_value": true
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 120.0
               },
               "params": {
                 "value": {

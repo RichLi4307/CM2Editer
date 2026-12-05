@@ -1,18 +1,161 @@
 //! v3 工程管理器（`ProjectV3`）：支持可选 `meta.json`、多 `.code` 文件、JSON v3.0 与跨文件符号表编译
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::api::catalog::ApiCatalog;
-use crate::code_gen::{compile_module_with_symbols, lower_module_to_ast, CodeEmitter};
+use crate::code_gen::compile_module_with_symbols;
 use crate::error::{FlowError, Result};
 use crate::graph::v3::{
     GraphValidator, MissionModule, ProjectSymbolTable, ValidationIssue, ValidationReport,
 };
-use crate::project::{MissionMeta, DEFAULT_CODE_FILE, EDITOR_DIR};
+use crate::project::{DEFAULT_CODE_FILE, EDITOR_DIR};
 use crate::serializer::{GraphDocumentV3, ViewportV3};
+
+/// 官方 `meta.json` 多形态本地化文本：普通字符串或多语言键值映射
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LocalizedText {
+    /// 单一纯文本（官方所有语言通用）
+    Plain(String),
+    /// 按语言代码映射的文本（如 `{"En": "...", "Ja": "..."}`）
+    ByLang(BTreeMap<String, String>),
+}
+
+/// v3 版 `meta.json` 设置菜单项（兼容 `title`/`Enum.options` 双形态及未知扩展字段）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "PascalCase")]
+pub enum SettingV3 {
+    /// 纯文本说明标签
+    Label {
+        /// 显示文本
+        title: LocalizedText,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+    /// 整数滑块
+    Integer {
+        /// `_settings.<name>` 键名
+        name: String,
+        /// 显示名称
+        title: LocalizedText,
+        /// 最小值
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minvalue: Option<i64>,
+        /// 最大值
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maxvalue: Option<i64>,
+        /// 默认值
+        #[serde(default)]
+        default: i64,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+    /// 浮点滑块
+    Float {
+        /// `_settings.<name>` 键名
+        name: String,
+        /// 显示名称
+        title: LocalizedText,
+        /// 最小值
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minvalue: Option<f64>,
+        /// 最大值
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maxvalue: Option<f64>,
+        /// 默认值
+        #[serde(default)]
+        default: f64,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+    /// 布尔开关
+    Boolean {
+        /// `_settings.<name>` 键名
+        name: String,
+        /// 显示名称
+        title: LocalizedText,
+        /// 默认值
+        #[serde(default)]
+        default: bool,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+    /// 文本输入框
+    String {
+        /// `_settings.<name>` 键名
+        name: String,
+        /// 显示名称
+        title: LocalizedText,
+        /// 默认值
+        #[serde(default)]
+        default: String,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+    /// 枚举选项框
+    Enum {
+        /// `_settings.<name>` 键名
+        name: String,
+        /// 显示名称
+        title: LocalizedText,
+        /// 选项显示列表（支持每项单字符串或多语言对象）
+        #[serde(default)]
+        options: Vec<LocalizedText>,
+        /// 默认索引（0 基）
+        #[serde(default)]
+        default: usize,
+        /// 未知扩展字段透传
+        #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+        extra: BTreeMap<String, serde_json::Value>,
+    },
+}
+
+/// v3 版官方 `meta.json` 数据模型（完全对齐 `docs/documentation.html` 双形态规范）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MissionMetaV3 {
+    /// 任务标题（可选：单字符串或语言映射）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<LocalizedText>,
+    /// 任务描述（可选：单字符串或语言映射）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedText>,
+    /// 任务是否默认启用（可选）
+    #[serde(
+        default,
+        rename = "defaultactive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_active: Option<bool>,
+    /// 设置菜单项列表
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<SettingV3>,
+    /// 未知扩展字段无损透传
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl MissionMetaV3 {
+    /// 创建带默认英文标题的 v3 `meta.json` 模型
+    pub fn with_title(title: &str) -> Self {
+        let mut map = BTreeMap::new();
+        map.insert("En".to_string(), title.to_string());
+        Self {
+            title: Some(LocalizedText::ByLang(map)),
+            description: None,
+            default_active: Some(false),
+            settings: Vec::new(),
+            extra: BTreeMap::new(),
+        }
+    }
+}
 
 /// 工程内的单个 `.code` 模块及其 v3.0 持久化图文档
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,7 +215,7 @@ pub struct ProjectV3 {
     /// 工程根目录路径
     pub root: PathBuf,
     /// 可选 `meta.json`（缺失时为 `None`）
-    pub meta: Option<MissionMeta>,
+    pub meta: Option<MissionMetaV3>,
     /// 工程内所有 `.code` 模块文件
     pub modules: Vec<CodeModuleFile>,
     /// 当前激活模块名（不含扩展名）
@@ -88,7 +231,7 @@ impl ProjectV3 {
         let main_mod = CodeModuleFile::new_empty(DEFAULT_CODE_FILE);
         let mut project = Self {
             root,
-            meta: Some(MissionMeta::with_title(name)),
+            meta: Some(MissionMetaV3::with_title(name)),
             modules: vec![main_mod],
             active_module: DEFAULT_CODE_FILE.to_string(),
         };
@@ -100,6 +243,7 @@ impl ProjectV3 {
     ///
     /// - 若不存在 `meta.json`，`meta` 保持为 `None`（不报错，也不强制创建）；
     /// - 若某 `.code` 文件缺少 `.cm2editor/<name>.code.json`，则保留其原始 `.code` 文本并标记 `code_text_dirty = true`；
+    /// - 若磁盘 `.code` 内容与节点图编译产出不一致，保留磁盘 `.code` 原文并自动标记 `code_text_dirty = true`；
     /// - 若 `.code.json` 为旧版 `1.0`/`2.0` 或缺失 `version`，返回 [`FlowError::VersionMismatch`]。
     pub fn open(root: PathBuf, catalog: &ApiCatalog) -> Result<Self> {
         if !root.is_dir() {
@@ -112,18 +256,22 @@ impl ProjectV3 {
         let meta_path = root.join("meta.json");
         let meta = if meta_path.is_file() {
             let raw = std::fs::read_to_string(&meta_path)?;
-            Some(serde_json::from_str::<MissionMeta>(&raw).map_err(FlowError::from)?)
+            Some(serde_json::from_str::<MissionMetaV3>(&raw).map_err(FlowError::from)?)
         } else {
             None
         };
 
         let stems = collect_module_stems(&root);
         let mut modules = Vec::new();
+        let mut disk_code_flags = Vec::new();
         for stem in stems {
-            modules.push(load_module_file(&root, &stem)?);
+            let (module_file, disk_code_exists) = load_module_file(&root, &stem)?;
+            modules.push(module_file);
+            disk_code_flags.push(disk_code_exists);
         }
         if modules.is_empty() {
             modules.push(CodeModuleFile::new_empty(DEFAULT_CODE_FILE));
+            disk_code_flags.push(false);
         }
 
         let active_module = modules
@@ -139,12 +287,19 @@ impl ProjectV3 {
 
         if project.validate_all(catalog).is_ok() {
             let (symbols, _) = project.build_symbol_table();
-            for module in &mut project.modules {
+            for (module, disk_code_exists) in project.modules.iter_mut().zip(disk_code_flags) {
                 if !module.code_text_dirty {
                     let compiled =
                         compile_module_with_symbols(&module.document.module, catalog, &symbols)?;
                     module.generated_code = compiled.clone();
-                    module.code_text = compiled;
+                    if disk_code_exists
+                        && normalize_newlines(&module.code_text) != normalize_newlines(&compiled)
+                    {
+                        // 外部编辑器曾改写磁盘 .code：保留磁盘原文，禁止静默覆盖
+                        module.code_text_dirty = true;
+                    } else {
+                        module.code_text = compiled;
+                    }
                 }
             }
         }
@@ -191,7 +346,7 @@ impl ProjectV3 {
         Ok(())
     }
 
-    /// 校验、编译并保存整个工程（写入 `meta.json`（若存在）、各 `.code` 与 `.cm2editor/*.code.json`）
+    /// 校验、编译并保存整个工程（写入 `meta.json`（若存在）、各 `.code` 与非脏模块的 `.cm2editor/*.code.json`）
     pub fn save(&mut self, catalog: &ApiCatalog) -> Result<()> {
         self.compile_all(catalog)?;
         std::fs::create_dir_all(&self.root)?;
@@ -202,7 +357,7 @@ impl ProjectV3 {
         }
 
         let editor_dir = self.root.join(EDITOR_DIR);
-        std::fs::create_dir_all(&editor_dir)?;
+        let mut editor_dir_ready = false;
 
         for module in &self.modules {
             let code_content = if module.code_text_dirty {
@@ -211,8 +366,15 @@ impl ProjectV3 {
                 &module.generated_code
             };
             std::fs::write(module.code_path(&self.root), code_content)?;
-            let doc_json = module.document.to_json_pretty()?;
-            std::fs::write(module.graph_path(&self.root), doc_json)?;
+            // 纯手写/外部修改的 .code 模块禁止落盘空或旧的 .code.json，以免下次打开重置 dirty 状态
+            if !module.code_text_dirty {
+                if !editor_dir_ready {
+                    std::fs::create_dir_all(&editor_dir)?;
+                    editor_dir_ready = true;
+                }
+                let doc_json = module.document.to_json_pretty()?;
+                std::fs::write(module.graph_path(&self.root), doc_json)?;
+            }
         }
 
         Ok(())
@@ -221,7 +383,7 @@ impl ProjectV3 {
     /// 校验并导出纯净游戏模组包到 `destination/<project_name>/`
     ///
     /// 仅输出 `meta.json`（当 `meta` 为 `Some` 时）、`.code` 文件及非隐藏资源目录（如 `Images/`），
-    /// 不复制 `.cm2editor/` 编辑器内部目录。
+    /// 不复制 `.cm2editor/` 编辑器内部目录，并拦截位于工程根目录内部的自嵌套导出路径。
     pub fn export(&self, destination: &Path, catalog: &ApiCatalog) -> Result<()> {
         let report = self.validate_all(catalog);
         if !report.is_ok() {
@@ -235,6 +397,20 @@ impl ProjectV3 {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "UnknownProject".to_string());
         let target = destination.join(project_name);
+
+        let norm_root = normalize_path_for_prefix_check(&self.root)?;
+        let norm_dest = normalize_path_for_prefix_check(destination)?;
+        let norm_target = normalize_path_for_prefix_check(&target)?;
+        if is_same_or_descendant(&norm_dest, &norm_root)
+            || is_same_or_descendant(&norm_target, &norm_root)
+        {
+            return Err(FlowError::Validation(format!(
+                "Export destination `{}` cannot be the project directory or inside `{}`",
+                destination.display(),
+                self.root.display()
+            )));
+        }
+
         std::fs::create_dir_all(&target)?;
 
         if let Some(meta) = &self.meta {
@@ -256,7 +432,7 @@ impl ProjectV3 {
         Ok(())
     }
 
-    /// 新增一个 `.code` 模块文件并设为当前激活模块
+    /// 新增一个 `.code` 模块文件并设为当前激活模块（按 ASCII 大小写不敏感判重）
     pub fn add_module(&mut self, name: &str) -> Result<&mut CodeModuleFile> {
         let sanitized = sanitize_module_name(name);
         if sanitized.is_empty() {
@@ -264,34 +440,51 @@ impl ProjectV3 {
                 "Module name cannot be empty".to_string(),
             ));
         }
-        if self.modules.iter().any(|m| m.name == sanitized) {
+        if self
+            .modules
+            .iter()
+            .any(|m| m.name.eq_ignore_ascii_case(&sanitized))
+        {
             return Err(FlowError::Validation(format!(
                 "Module `{sanitized}` already exists"
             )));
         }
 
         self.modules.push(CodeModuleFile::new_empty(&sanitized));
-        self.modules.sort_by(|a, b| a.name.cmp(&b.name));
+        self.modules.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then_with(|| a.name.cmp(&b.name))
+        });
         self.active_module = sanitized.clone();
         self.modules
             .iter_mut()
-            .find(|m| m.name == sanitized)
+            .find(|m| m.name.eq_ignore_ascii_case(&sanitized))
             .ok_or(FlowError::NodeNotFound(sanitized))
     }
 
-    /// 按模块基名获取只读引用
+    /// 按模块基名获取只读引用（大小写不敏感匹配）
     pub fn get_module(&self, name: &str) -> Option<&CodeModuleFile> {
-        self.modules.iter().find(|m| m.name == name)
+        self.modules
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case(name))
     }
 
-    /// 按模块基名获取可变引用
+    /// 按模块基名获取可变引用（大小写不敏感匹配）
     pub fn get_module_mut(&mut self, name: &str) -> Option<&mut CodeModuleFile> {
-        self.modules.iter_mut().find(|m| m.name == name)
+        self.modules
+            .iter_mut()
+            .find(|m| m.name.eq_ignore_ascii_case(name))
     }
 
     /// 移除指定 `.code` 模块及其磁盘文件
     pub fn remove_module(&mut self, name: &str) -> Result<()> {
-        let Some(pos) = self.modules.iter().position(|m| m.name == name) else {
+        let Some(pos) = self
+            .modules
+            .iter()
+            .position(|m| m.name.eq_ignore_ascii_case(name))
+        else {
             return Err(FlowError::Validation(format!(
                 "Module `{name}` does not exist"
             )));
@@ -307,7 +500,7 @@ impl ProjectV3 {
             std::fs::remove_file(graph_path)?;
         }
 
-        if self.active_module == name {
+        if self.active_module.eq_ignore_ascii_case(&removed.name) {
             self.active_module = self
                 .modules
                 .first()
@@ -319,8 +512,12 @@ impl ProjectV3 {
 
     /// 切换当前激活模块
     pub fn set_active_module(&mut self, name: &str) -> Result<()> {
-        if self.modules.iter().any(|m| m.name == name) {
-            self.active_module = name.to_string();
+        if let Some(found) = self
+            .modules
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case(name))
+        {
+            self.active_module = found.name.clone();
             Ok(())
         } else {
             Err(FlowError::Validation(format!(
@@ -340,7 +537,7 @@ impl ProjectV3 {
         self.get_module_mut(&active)
     }
 
-    /// 使用新图模型和视口更新指定模块，并重新生成其预览 `.code` 文本
+    /// 使用新图模型和视口事务式更新指定模块：仅当工程符号表校验与编译全部成功后才提交
     pub fn update_module_graph(
         &mut self,
         name: &str,
@@ -348,17 +545,40 @@ impl ProjectV3 {
         viewport: ViewportV3,
         catalog: &ApiCatalog,
     ) -> Result<()> {
-        let Some(file) = self.get_module_mut(name) else {
+        let Some(idx) = self
+            .modules
+            .iter()
+            .position(|m| m.name.eq_ignore_ascii_case(name))
+        else {
             return Err(FlowError::Validation(format!(
                 "Module `{name}` does not exist in project"
             )));
         };
+
+        let candidate_refs: Vec<&MissionModule> = self
+            .modules
+            .iter()
+            .enumerate()
+            .map(|(i, m)| if i == idx { &module } else { &m.document.module })
+            .collect();
+        let (symbols, sym_issues) = ProjectSymbolTable::from_modules(&candidate_refs);
+        let mut report = GraphValidator::validate_module_with_symbols(&module, catalog, &symbols);
+        for issue in sym_issues {
+            if issue.module_id.as_deref() == Some(module.id.as_str()) {
+                report.issues.push(issue);
+            }
+        }
+        if !report.is_ok() {
+            return Err(format_report_errors(&report));
+        }
+
+        let compiled = compile_module_with_symbols(&module, catalog, &symbols)?;
+
+        let file = &mut self.modules[idx];
         file.document.module = module;
         file.document.viewport = viewport;
-        let ast = lower_module_to_ast(&file.document.module, catalog)?;
-        let code = CodeEmitter::emit(&ast);
-        file.generated_code = code.clone();
-        file.code_text = code;
+        file.generated_code = compiled.clone();
+        file.code_text = compiled;
         file.code_text_dirty = false;
         Ok(())
     }
@@ -374,8 +594,74 @@ fn format_report_errors(report: &ValidationReport) -> FlowError {
     FlowError::Validation(joined)
 }
 
+fn normalize_newlines(s: &str) -> String {
+    s.replace("\r\n", "\n")
+}
+
+fn normalize_path_for_prefix_check(path: &Path) -> Result<PathBuf> {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+
+    let mut existing = abs;
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+            break;
+        };
+        tail.push(name);
+        if !existing.pop() {
+            break;
+        }
+    }
+
+    let mut base = if existing.exists() {
+        std::fs::canonicalize(&existing)?
+    } else {
+        existing
+    };
+
+    for comp in tail.into_iter().rev() {
+        match comp.to_str() {
+            Some(".") => {}
+            Some("..") => {
+                base.pop();
+            }
+            _ => base.push(comp),
+        }
+    }
+    Ok(base)
+}
+
+fn component_eq_fs(a: &Component<'_>, b: &Component<'_>) -> bool {
+    #[cfg(windows)]
+    {
+        a.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
+fn is_same_or_descendant(candidate: &Path, base: &Path) -> bool {
+    let cand_comps: Vec<Component<'_>> = candidate.components().collect();
+    let base_comps: Vec<Component<'_>> = base.components().collect();
+    if cand_comps.len() < base_comps.len() {
+        return false;
+    }
+    cand_comps
+        .iter()
+        .zip(base_comps.iter())
+        .all(|(c, b)| component_eq_fs(c, b))
+}
+
 fn collect_module_stems(root: &Path) -> Vec<String> {
-    let mut stems = BTreeSet::new();
+    let mut stems: BTreeMap<String, String> = BTreeMap::new();
 
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
@@ -384,7 +670,8 @@ fn collect_module_stems(root: &Path) -> Vec<String> {
                 && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("code"))
                 && let Some(stem) = path.file_stem()
             {
-                stems.insert(stem.to_string_lossy().to_string());
+                let s = stem.to_string_lossy().to_string();
+                stems.entry(s.to_ascii_lowercase()).or_insert(s);
             }
         }
     }
@@ -400,41 +687,65 @@ fn collect_module_stems(root: &Path) -> Vec<String> {
                 if lower.ends_with(".code.json") {
                     let stem = &file_name[..file_name.len() - ".code.json".len()];
                     if !stem.is_empty() {
-                        stems.insert(stem.to_string());
+                        stems
+                            .entry(stem.to_ascii_lowercase())
+                            .or_insert_with(|| stem.to_string());
                     }
                 }
             }
         }
     }
 
-    stems.into_iter().collect()
+    stems.into_values().collect()
 }
 
-fn load_module_file(root: &Path, stem: &str) -> Result<CodeModuleFile> {
-    let code_path = root.join(format!("{stem}.code"));
-    let graph_path = root.join(EDITOR_DIR).join(format!("{stem}.code.json"));
+fn find_graph_path_case_insensitive(root: &Path, stem: &str) -> Option<PathBuf> {
+    let exact = root.join(EDITOR_DIR).join(format!("{stem}.code.json"));
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let target_lower = format!("{}.code.json", stem.to_ascii_lowercase());
+    let entries = std::fs::read_dir(root.join(EDITOR_DIR)).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && name.to_ascii_lowercase() == target_lower
+        {
+            return Some(path);
+        }
+    }
+    None
+}
 
-    let code_text = if code_path.is_file() {
+fn load_module_file(root: &Path, stem: &str) -> Result<(CodeModuleFile, bool)> {
+    let code_path = root.join(format!("{stem}.code"));
+    let disk_code_exists = code_path.is_file();
+
+    let code_text = if disk_code_exists {
         std::fs::read_to_string(&code_path)?
     } else {
         String::new()
     };
 
-    if graph_path.is_file() {
+    if let Some(graph_path) = find_graph_path_case_insensitive(root, stem) {
         let json = std::fs::read_to_string(&graph_path)?;
         let document = GraphDocumentV3::from_json(&json)?;
-        Ok(CodeModuleFile {
-            name: stem.to_string(),
-            document,
-            generated_code: String::new(),
-            code_text,
-            code_text_dirty: false,
-        })
+        Ok((
+            CodeModuleFile {
+                name: stem.to_string(),
+                document,
+                generated_code: String::new(),
+                code_text,
+                code_text_dirty: false,
+            },
+            disk_code_exists,
+        ))
     } else {
         let mut module = CodeModuleFile::new_empty(stem);
         module.code_text = code_text;
         module.code_text_dirty = true;
-        Ok(module)
+        Ok((module, disk_code_exists))
     }
 }
 
@@ -672,5 +983,299 @@ mod tests {
         }
         assert!(proj.save(catalog).is_err());
         assert!(proj.export(&temp.path.join("Out"), catalog).is_err());
+    }
+
+    #[test]
+    fn test_p0_1_dirty_external_code_survives_open_save_open_export_roundtrips() {
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p0_1_dirty");
+        let proj_dir = temp.path.join("ExtMod");
+        if std::fs::create_dir_all(&proj_dir).is_err() {
+            panic!("mkdir failed");
+        }
+        let precious = "helper:\n\tLog(\"precious\")\n";
+        if std::fs::write(proj_dir.join("helper.code"), precious).is_err() {
+            panic!("write helper.code failed");
+        }
+
+        // 1) open(external) -> save -> open -> save -> export 绝不写空 .code.json 或清空原文
+        let Ok(mut p1) = ProjectV3::open(proj_dir.clone(), catalog) else {
+            panic!("first open failed");
+        };
+        assert!(p1.get_module("helper").is_some_and(|m| m.code_text_dirty));
+        if let Err(e) = p1.save(catalog) {
+            panic!("first save failed: {e}");
+        }
+        assert!(!proj_dir.join(EDITOR_DIR).join("helper.code.json").exists());
+
+        let Ok(mut p2) = ProjectV3::open(proj_dir.clone(), catalog) else {
+            panic!("second open failed");
+        };
+        let Some(helper2) = p2.get_module("helper") else {
+            panic!("missing helper after reopen");
+        };
+        assert!(helper2.code_text_dirty);
+        assert_eq!(helper2.code_text, precious);
+        if let Err(e) = p2.save(catalog) {
+            panic!("second save failed: {e}");
+        }
+
+        let export_root = temp.path.join("ExportExt");
+        if let Err(e) = p2.export(&export_root, catalog) {
+            panic!("export failed: {e}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(proj_dir.join("helper.code")).ok(),
+            Some(precious.to_string())
+        );
+        assert_eq!(
+            std::fs::read_to_string(export_root.join("ExtMod").join("helper.code")).ok(),
+            Some(precious.to_string())
+        );
+
+        // 2) 图化保存后在外部编辑器修改 .code -> 重新打开应保留外部修改并置 dirty=true
+        let Ok(mut gproj) = ProjectV3::create(&temp.path, "EditedExt") else {
+            panic!("create EditedExt failed");
+        };
+        let mut g_init = BlockGraph::new();
+        let mut g_log = Node::new(
+            "l1",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        g_log
+            .params
+            .insert("output".to_string(), ParamValue::string("from_graph"));
+        let _ = g_init.add_node(g_log);
+        let mut graph_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            ..MissionModule::default()
+        };
+        graph_mod.init = g_init;
+        if let Err(e) = gproj.update_module_graph("main", graph_mod, ViewportV3::default(), catalog)
+        {
+            panic!("update_module_graph failed: {e}");
+        }
+        if let Err(e) = gproj.save(catalog) {
+            panic!("save graph failed: {e}");
+        }
+
+        let hand_edited = "Log(\"hand_edited\")\n";
+        if std::fs::write(gproj.root.join("main.code"), hand_edited).is_err() {
+            panic!("overwrite main.code externally failed");
+        }
+        let Ok(mut reopened_ext) = ProjectV3::open(gproj.root.clone(), catalog) else {
+            panic!("reopen externally edited failed");
+        };
+        let Some(main_ext) = reopened_ext.get_module("main") else {
+            panic!("missing main");
+        };
+        assert!(main_ext.code_text_dirty);
+        assert_eq!(main_ext.code_text, hand_edited);
+        if let Err(e) = reopened_ext.save(catalog) {
+            panic!("save externally edited failed: {e}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(gproj.root.join("main.code")).ok(),
+            Some(hand_edited.to_string())
+        );
+    }
+
+    #[test]
+    fn test_p1_1_update_module_graph_validates_and_is_atomic_on_error() {
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p1_1_atomic");
+        let Ok(mut proj) = ProjectV3::create(&temp.path, "AtomicProj") else {
+            panic!("create failed");
+        };
+
+        let mut good_init = BlockGraph::new();
+        let mut good_log = Node::new(
+            "g1",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        good_log
+            .params
+            .insert("output".to_string(), ParamValue::string("good"));
+        let _ = good_init.add_node(good_log);
+        let good_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            init: good_init,
+            ..MissionModule::default()
+        };
+        let good_vp = ViewportV3 {
+            x: 10.0,
+            y: 20.0,
+            zoom: 1.0,
+        };
+        if let Err(e) = proj.update_module_graph("main", good_mod.clone(), good_vp.clone(), catalog)
+        {
+            panic!("good update failed: {e}");
+        }
+
+        // 场景 A：非法 .Destroy() 方法调用必须被拒绝，且保留原 code_text
+        let mut destroy_init = BlockGraph::new();
+        let mut bad_m = Node::new(
+            "bm",
+            NodeKind::MethodCall {
+                object_type: Some("Zone".to_string()),
+                method: "Destroy".to_string(),
+            },
+        );
+        bad_m
+            .params
+            .insert("target".to_string(), ParamValue::expr("zone"));
+        let _ = destroy_init.add_node(bad_m);
+        let destroy_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            init: destroy_init,
+            ..MissionModule::default()
+        };
+        assert!(
+            proj.update_module_graph("main", destroy_mod, ViewportV3::default(), catalog)
+                .is_err()
+        );
+        let Some(after_a) = proj.get_module("main") else {
+            panic!("missing main");
+        };
+        assert_eq!(after_a.code_text, "Log(\"good\")\n");
+        assert!(!after_a.code_text_dirty);
+
+        // 场景 B：未知 api_id 返回 Err，且原有 document.module 与 viewport 均未被半更新篡改
+        let mut unknown_init = BlockGraph::new();
+        let _ = unknown_init.add_node(Node::new(
+            "u1",
+            NodeKind::ApiCall {
+                api_id: "unknown_id".to_string(),
+            },
+        ));
+        let unknown_mod = MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            init: unknown_init,
+            ..MissionModule::default()
+        };
+        let bad_vp = ViewportV3 {
+            x: 88.0,
+            y: 0.0,
+            zoom: 1.5,
+        };
+        assert!(
+            proj.update_module_graph("main", unknown_mod, bad_vp, catalog)
+                .is_err()
+        );
+        let Some(after_b) = proj.get_module("main") else {
+            panic!("missing main");
+        };
+        assert_eq!(after_b.document.module, good_mod);
+        assert_eq!(after_b.document.viewport, good_vp);
+        assert_eq!(after_b.code_text, "Log(\"good\")\n");
+    }
+
+    #[test]
+    fn test_p1_2_mission_meta_v3_dual_text_and_official_examples() {
+        // 1) 审计报告复现 JSON：普通字符串 title/description + 多语言 Boolean.title + 多语言 Enum.options + 未知字段
+        let audit_json = r#"{
+            "title": "Simple Mod",
+            "description": "Plain text description",
+            "custom_author": "Tester",
+            "settings": [
+                { "type": "Boolean", "name": "hard", "title": { "En": "Hard", "Sc": "困难" }, "default": false },
+                { "type": "Enum", "name": "mode", "title": "Mode", "options": [{ "En": "Easy", "Ja": "簡単" }, "Normal"], "default": 1, "extra_flag": 42 }
+            ]
+        }"#;
+        let parsed: MissionMetaV3 = match serde_json::from_str(audit_json) {
+            Ok(v) => v,
+            Err(e) => panic!("parse dual-form meta failed: {e}"),
+        };
+        assert_eq!(
+            parsed.title,
+            Some(LocalizedText::Plain("Simple Mod".to_string()))
+        );
+        assert_eq!(
+            parsed.extra.get("custom_author"),
+            Some(&serde_json::json!("Tester"))
+        );
+        let roundtrip_json = match serde_json::to_string_pretty(&parsed) {
+            Ok(s) => s,
+            Err(e) => panic!("serialize MissionMetaV3 failed: {e}"),
+        };
+        let reparsed: MissionMetaV3 = match serde_json::from_str(&roundtrip_json) {
+            Ok(v) => v,
+            Err(e) => panic!("reparse MissionMetaV3 failed: {e}"),
+        };
+        assert_eq!(parsed, reparsed);
+
+        // 2) 官方真实示例 Test/meta.json 与 MessengerExample/meta.json
+        let catalog = ApiCatalog::global();
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let test_mod_dir = manifest_dir.join("docs").join("examples").join("Test");
+        if test_mod_dir.is_dir() {
+            let Ok(proj) = ProjectV3::open(test_mod_dir, catalog) else {
+                panic!("ProjectV3::open(docs/examples/Test) failed");
+            };
+            assert!(proj.meta.is_some());
+        }
+        let msg_mod_dir = manifest_dir
+            .join("docs")
+            .join("examples")
+            .join("MessengerExample");
+        if msg_mod_dir.is_dir() {
+            let Ok(proj) = ProjectV3::open(msg_mod_dir, catalog) else {
+                panic!("ProjectV3::open(docs/examples/MessengerExample) failed");
+            };
+            assert!(proj.meta.is_some());
+        }
+    }
+
+    #[test]
+    fn test_p1_3_export_self_nesting_guard_and_case_insensitive_modules() {
+        let catalog = ApiCatalog::global();
+        let temp = TempDirGuard::new("cm2_p1_3_guard");
+        let Ok(mut proj) = ProjectV3::create(&temp.path, "Demo") else {
+            panic!("create failed");
+        };
+
+        // 导出到工程目录自身或其子目录 dist 必须拦截
+        assert!(proj.export(&proj.root, catalog).is_err());
+        assert!(proj.export(&proj.root.join("dist"), catalog).is_err());
+        assert!(!proj.root.join("dist").exists());
+
+        // add_module 大小写不敏感拦截
+        assert!(proj.add_module("Main").is_err());
+
+        // 磁盘同时存在 Main.code 与 .cm2editor/main.code.json 时归并为 1 个模块
+        let case_dir = temp.path.join("CaseProj");
+        let case_editor = case_dir.join(EDITOR_DIR);
+        if std::fs::create_dir_all(&case_editor).is_err() {
+            panic!("mkdir case failed");
+        }
+        let doc = GraphDocumentV3::new(MissionModule {
+            id: "mod_main".to_string(),
+            name: "main".to_string(),
+            ..MissionModule::default()
+        });
+        let doc_json = match doc.to_json_pretty() {
+            Ok(j) => j,
+            Err(e) => panic!("serialize doc failed: {e}"),
+        };
+        if std::fs::write(case_dir.join("Main.code"), "").is_err() {
+            panic!("write Main.code failed");
+        }
+        if std::fs::write(case_editor.join("main.code.json"), doc_json).is_err() {
+            panic!("write main.code.json failed");
+        }
+        let Ok(reopened) = ProjectV3::open(case_dir, catalog) else {
+            panic!("open CaseProj failed");
+        };
+        assert_eq!(reopened.modules.len(), 1);
+        assert!(reopened.get_module("main").is_some());
+        assert!(reopened.get_module("MAIN").is_some());
     }
 }

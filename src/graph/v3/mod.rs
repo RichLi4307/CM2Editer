@@ -16,6 +16,6 @@ pub use node::{
 };
 pub use validation::{
     GraphValidator, ProjectSymbolTable, ValidationIssue, ValidationReport, ValidationSeverity,
-    is_valid_code_ident,
+    is_valid_code_ident, select_best_method_overload,
 };
 pub use value::{ParamValue, PortType, Vec2};

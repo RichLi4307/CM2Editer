@@ -55,8 +55,8 @@
                 "method": "SetSize"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 100.0
               },
               "params": {
                 "size": {
@@ -82,8 +82,8 @@
                 "method": "SetAnchor"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 100.0
               },
               "params": {
                 "anchor_x": {
@@ -116,8 +116,8 @@
                 "method": "SetFrontLayer"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 100.0
               },
               "params": {
                 "in_frontlayer": {
@@ -183,8 +183,8 @@
                     "elseif_count": 0
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 180.0,
+                    "y": 220.0
                   },
                   "params": {
                     "cond": {
@@ -203,8 +203,8 @@
                     "target_label": "cp1"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 440.0,
+                    "y": 220.0
                   },
                   "params": {},
                   "label": null,
@@ -243,8 +243,8 @@
                     "api_id": "create_area_sphere"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 280.0
                   },
                   "params": {
                     "compass": {
@@ -307,8 +307,8 @@
                     "api_id": "create_zone"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 280.0
                   },
                   "params": {
                     "areas": {
@@ -327,8 +327,8 @@
                     "method": "SetVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 280.0
                   },
                   "params": {
                     "target": {
@@ -354,8 +354,8 @@
                     "method": "SetVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 280.0
                   },
                   "params": {
                     "target": {
@@ -381,8 +381,8 @@
                     "method": "SetGaugeVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 1200.0,
+                    "y": 280.0
                   },
                   "params": {
                     "target": {
@@ -408,8 +408,8 @@
                     "method": "SetText"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 430.0
                   },
                   "params": {
                     "target": {
@@ -434,8 +434,8 @@
                     "api_id": "create_condition"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 430.0
                   },
                   "params": {
                     "condition": {
@@ -455,8 +455,8 @@
                     "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 430.0
                   },
                   "params": {
                     "params": {
@@ -631,8 +631,8 @@
                     "api_id": "show_blackscreen"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 460.0
                   },
                   "params": {
                     "duration": {
@@ -668,8 +668,8 @@
                     "method": "Clear"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 460.0
                   },
                   "params": {
                     "target": {
@@ -688,8 +688,8 @@
                     "method": "Add"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 460.0
                   },
                   "params": {
                     "delay": {
@@ -744,8 +744,8 @@
                     "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 460.0
                   },
                   "params": {
                     "params": {
@@ -849,9 +849,38 @@
           {
             "id": "p_cp2",
             "name": "cp2",
-            "params": [],
+            "params": [
+              "lastzone"
+            ],
             "body": {
               "nodes": [
+                {
+                  "id": "c2_lz_off",
+                  "kind": {
+                    "kind": "MethodCall",
+                    "object_type": "Zone",
+                    "method": "SetVisible"
+                  },
+                  "position": {
+                    "x": 160.0,
+                    "y": 640.0
+                  },
+                  "params": {
+                    "target": {
+                      "kind": "Expr",
+                      "value": "lastzone"
+                    },
+                    "visible": {
+                      "kind": "Literal",
+                      "value": {
+                        "kind": "Bool",
+                        "value": false
+                      }
+                    }
+                  },
+                  "label": null,
+                  "result_var": null
+                },
                 {
                   "id": "c2_drop",
                   "kind": {
@@ -859,8 +888,8 @@
                     "api_id": "drop_item"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 640.0
                   },
                   "params": {
                     "itemtype": {
@@ -909,8 +938,8 @@
                     "api_id": "lock_handcuffs"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 640.0
                   },
                   "params": {
                     "handcuffstype": {
@@ -931,8 +960,8 @@
                     "api_id": "play_sound_effect"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 640.0
                   },
                   "params": {
                     "sound_effect_name": {
@@ -953,8 +982,8 @@
                     "api_id": "random_int_max"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 1200.0,
+                    "y": 640.0
                   },
                   "params": {
                     "max_exclusive": {
@@ -976,8 +1005,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 790.0
                   },
                   "params": {},
                   "label": null,
@@ -990,8 +1019,8 @@
                     "elseif_count": 0
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 790.0
                   },
                   "params": {
                     "cond": {
@@ -1009,8 +1038,8 @@
                     "api_id": "create_list"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 790.0
                   },
                   "params": {
                     "named_items": {
@@ -1070,8 +1099,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 790.0
                   },
                   "params": {
                     "value": {
@@ -1092,8 +1121,8 @@
                     "api_id": "create_list"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 1200.0,
+                    "y": 790.0
                   },
                   "params": {
                     "named_items": {
@@ -1153,8 +1182,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 940.0
                   },
                   "params": {
                     "value": {
@@ -1175,8 +1204,8 @@
                     "api_id": "create_area_sphere"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 940.0
                   },
                   "params": {
                     "r": {
@@ -1220,8 +1249,8 @@
                     "api_id": "create_zone"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 940.0
                   },
                   "params": {
                     "areas": {
@@ -1240,8 +1269,8 @@
                     "method": "SetVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 940.0
                   },
                   "params": {
                     "target": {
@@ -1268,8 +1297,8 @@
                     "event_name": null
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 1200.0,
+                    "y": 940.0
                   },
                   "params": {
                     "params": {
@@ -1301,6 +1330,13 @@
                               "value": false
                             }
                           }
+                        ],
+                        [
+                          "lastzone",
+                          {
+                            "kind": "Expr",
+                            "value": "lastzone"
+                          }
                         ]
                       ]
                     }
@@ -1327,6 +1363,19 @@
                   "id": "cp2_a_0",
                   "kind": "Flow",
                   "from": {
+                    "node": "c2_lz_off",
+                    "port": "out_flow"
+                  },
+                  "to": {
+                    "node": "c2_drop",
+                    "port": "in_flow"
+                  },
+                  "waypoints": []
+                },
+                {
+                  "id": "cp2_a_1",
+                  "kind": "Flow",
+                  "from": {
                     "node": "c2_drop",
                     "port": "out_flow"
                   },
@@ -1337,7 +1386,7 @@
                   "waypoints": []
                 },
                 {
-                  "id": "cp2_a_1",
+                  "id": "cp2_a_2",
                   "kind": "Flow",
                   "from": {
                     "node": "c2_hc",
@@ -1350,7 +1399,7 @@
                   "waypoints": []
                 },
                 {
-                  "id": "cp2_a_2",
+                  "id": "cp2_a_3",
                   "kind": "Flow",
                   "from": {
                     "node": "c2_snd",
@@ -1363,7 +1412,7 @@
                   "waypoints": []
                 },
                 {
-                  "id": "cp2_a_3",
+                  "id": "cp2_a_4",
                   "kind": "Flow",
                   "from": {
                     "node": "c2_set_r",
@@ -1473,8 +1522,8 @@
                     "method": "SetGaugeVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 160.0,
+                    "y": 820.0
                   },
                   "params": {
                     "target": {
@@ -1500,8 +1549,8 @@
                     "method": "SetVisible"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 420.0,
+                    "y": 820.0
                   },
                   "params": {
                     "target": {
@@ -1527,8 +1576,8 @@
                     "method": "Clear"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 680.0,
+                    "y": 820.0
                   },
                   "params": {
                     "target": {
@@ -1547,8 +1596,8 @@
                     "op": "Assign"
                   },
                   "position": {
-                    "x": 0.0,
-                    "y": 0.0
+                    "x": 940.0,
+                    "y": 820.0
                   },
                   "params": {
                     "value": {

@@ -7,7 +7,7 @@ use super::value::{ParamValue, PortType};
 use crate::api::catalog::{ApiCatalog, ApiEntry, ApiEntryKind, ApiParamSpec, ApiParamType, ArgStyle};
 use crate::error::FlowError;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 const CODE_RESERVED_WORDS: &[&str] = &[
     "if", "elseif", "else", "while", "for", "in", "break", "return", "true", "false", "null",
@@ -1197,6 +1197,7 @@ fn validate_node(
             }
             Some(entry) => {
                 validate_required_entry_params(node, graph, entry, block_id, ctx);
+                validate_unknown_entry_params(node, graph, entry, block_id, false, ctx);
             }
         },
         NodeKind::MethodCall {
@@ -1260,6 +1261,7 @@ fn validate_node(
                     }
                 } else if let Some(best) = select_best_method_overload(node, graph, &matches) {
                     validate_required_entry_params(node, graph, best, block_id, ctx);
+                    validate_unknown_entry_params(node, graph, best, block_id, true, ctx);
                 }
             }
         }
@@ -1461,7 +1463,47 @@ fn validate_required_entry_params(
     }
 }
 
-fn select_best_method_overload<'a>(
+fn validate_unknown_entry_params(
+    node: &Node,
+    graph: &BlockGraph,
+    entry: &ApiEntry,
+    block_id: &str,
+    skip_target: bool,
+    ctx: &mut ValidationCtx<'_>,
+) {
+    let allowed: HashSet<&str> = entry.params.iter().map(|p| p.name.as_str()).collect();
+    let provided: BTreeSet<&str> = node
+        .params
+        .keys()
+        .map(String::as_str)
+        .chain(
+            graph
+                .edges
+                .iter()
+                .filter(|e| e.kind == EdgeKind::Data && e.to.node == node.id)
+                .map(|e| e.to.port.as_str()),
+        )
+        .filter(|k| !(skip_target && *k == "target"))
+        .collect();
+
+    for key in provided {
+        if !allowed.contains(key) {
+            ctx.error(
+                "UNKNOWN_PARAM",
+                format!(
+                    "node `{}` ({}) does not accept unknown parameter `{key}`",
+                    node.id, entry.code_name
+                ),
+                Some(block_id),
+                Some(&node.id),
+                None,
+            );
+        }
+    }
+}
+
+/// 根据入参键集合与必填匹配度为 `MethodCall` 挑选最佳官方重载
+pub fn select_best_method_overload<'a>(
     node: &Node,
     graph: &BlockGraph,
     matches: &[&'a ApiEntry],
@@ -1506,11 +1548,13 @@ fn select_best_method_overload<'a>(
                 .filter(|p| p.required && !provided_keys.contains(p.name.as_str()))
                 .count();
             let zero_arg_bonus = usize::from(provided_keys.is_empty() && entry.params.is_empty());
+            let not_zero_arg_discard = !(!provided_keys.is_empty() && entry.params.is_empty());
             (
                 all_provided_fit,
                 zero_arg_bonus,
-                usize::MAX - missing_required,
+                not_zero_arg_discard,
                 matched_count,
+                usize::MAX - missing_required,
                 usize::MAX - entry.params.len(),
             )
         })
@@ -3756,5 +3800,93 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn test_p1_4_unknown_params_and_set_buttons_overload_guard() {
+        let catalog = ApiCatalog::global();
+
+        // 1) MessengerChat.SetButtons 传入拼错参数 `"caption"` 时报 UNKNOWN_PARAM 且 compile 拒绝退回无参 SetButtons()
+        let mut mod_typo = sample_module();
+        let mut body_typo = BlockGraph::new();
+        let mut n_typo = Node::new(
+            "mc_typo",
+            NodeKind::MethodCall {
+                object_type: Some("MessengerChat".to_string()),
+                method: "SetButtons".to_string(),
+            },
+        );
+        n_typo
+            .params
+            .insert("target".to_string(), ParamValue::expr("chat"));
+        n_typo
+            .params
+            .insert("caption".to_string(), ParamValue::string("Click Me"));
+        let _ = body_typo.add_node(n_typo);
+        mod_typo.init = body_typo;
+
+        let rep_typo = GraphValidator::validate_module(&mod_typo, catalog);
+        assert!(
+            rep_typo.errors().iter().any(|i| i.code == "UNKNOWN_PARAM"),
+            "expected UNKNOWN_PARAM, got: {:?}",
+            rep_typo.errors()
+        );
+        assert!(crate::code_gen::compile_module(&mod_typo, catalog).is_err());
+
+        // 2) ApiCall (`log`) 传未知参数键报 UNKNOWN_PARAM
+        let mut mod_api = sample_module();
+        let mut body_api = BlockGraph::new();
+        let mut n_log = Node::new(
+            "api_bad",
+            NodeKind::ApiCall {
+                api_id: "log".to_string(),
+            },
+        );
+        n_log
+            .params
+            .insert("msg".to_string(), ParamValue::string("oops"));
+        let _ = body_api.add_node(n_log);
+        mod_api.init = body_api;
+
+        let rep_api = GraphValidator::validate_module(&mod_api, catalog);
+        assert!(
+            rep_api.errors().iter().any(|i| i.code == "UNKNOWN_PARAM"),
+            "expected UNKNOWN_PARAM on ApiCall, got: {:?}",
+            rep_api.errors()
+        );
+
+        // 3) 合法无参 chat.SetButtons() 与 chat.SetButtons(captions=...) 均通过
+        let mut mod_ok = sample_module();
+        let mut body_ok = BlockGraph::new();
+        let mut n_clear = Node::new(
+            "mc_clear",
+            NodeKind::MethodCall {
+                object_type: Some("MessengerChat".to_string()),
+                method: "SetButtons".to_string(),
+            },
+        );
+        n_clear
+            .params
+            .insert("target".to_string(), ParamValue::expr("chat"));
+        let mut n_list = Node::new(
+            "mc_list",
+            NodeKind::MethodCall {
+                object_type: Some("MessengerChat".to_string()),
+                method: "SetButtons".to_string(),
+            },
+        );
+        n_list
+            .params
+            .insert("target".to_string(), ParamValue::expr("chat"));
+        n_list
+            .params
+            .insert("captions".to_string(), ParamValue::expr("CreateList(\"A\")"));
+        let _ = body_ok.add_node(n_clear);
+        let _ = body_ok.add_node(n_list);
+        let _ = body_ok.add_edge(Edge::flow("e1", "mc_clear", "out_flow", "mc_list", "in_flow"));
+        mod_ok.init = body_ok;
+
+        let rep_ok = GraphValidator::validate_module(&mod_ok, catalog);
+        assert!(rep_ok.is_ok(), "unexpected errors: {:?}", rep_ok.errors());
     }
 }

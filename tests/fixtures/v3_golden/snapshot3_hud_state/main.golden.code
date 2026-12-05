@@ -18,20 +18,29 @@ hud_main:
 		SetEvent("hud_notice", "Patrol Initialized")
 		thread.Goto("watch")
 	watch:
-		if _state.Cosplay["Maid"] == true
-			timer += _timediff
-			hud.SetGaugeProgress(timer / 2.5)
-			for idx in Range(3)
-				Log(_state.Handcuffs.Type == "KeyHandcuff")
-				break
-		elseif _state.AdultToys.Vibrator != null
-			# custom HUD alert
-			banner.Clear()
-			banner.Add(text="Toy Equipped Alert", duration=1.5)
-		else
-			hud.SetText("Clear")
-			timer = 0
-		Log(_state.NPCs[0].SeesPlayer)
+		timer = 0
+		watch_listener = CreateListener("watch_tick")
+		watch_tick:
+			if _state.Cosplay["Maid"] == true
+				timer += _timediff
+				hud.SetGaugeProgress(timer / 2.5)
+				for idx in Range(3)
+					Log(_state.Handcuffs.Type == "KeyHandcuff")
+					break
+				if timer >= 2.5
+					thread.Goto("complete")
+			elseif _state.AdultToys.Vibrator != null
+				# custom HUD alert
+				banner.Clear()
+				banner.Add(text="Toy Equipped Alert", duration=1.5)
+			else
+				hud.SetText("Clear")
+				timer = 0
+			Log(_state.NPCs[0].SeesPlayer)
+	complete:
+		hud.SetText("Inspection Complete")
+		hud.SetGaugeProgress(1)
+		hud.SetVisible(false)
 
 npc_patrol:
 	Local("thread", _this)

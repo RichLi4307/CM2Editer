@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+### 修复（v3 M1.6b：红队审计 1 P0 + 5 P1 基础阻塞与黄金快照运行语义）
+
+- **P0-1（外部/手写 `.code` 原文防清空，`src/project_v3.rs`）**：
+  - `ProjectV3::save` 对 `code_text_dirty == true` 模块不再生成空白 `.cm2editor/<name>.code.json`；
+  - `ProjectV3::open` 在规范化换行比对后，若发现磁盘 `.code` 与图编译产物不一致，自动保留磁盘原文并设 `code_text_dirty = true`；
+  - 补齐 `open(external) -> save -> open -> save -> export` 跨重启与外部修改 `.code` 的端到端回归测试。
+- **P1-1（`ProjectV3::update_module_graph` 事务化与校验接入，`src/project_v3.rs`）**：
+  - 改为在候选工程符号表切片上先执行 `GraphValidator::validate_module_with_symbols`（含 `ProjectSymbolTable` 冲突）与 `compile_module_with_symbols`，全部成功后才一次性提交 `document.module`、`viewport`、`generated_code`、`code_text` 与 `code_text_dirty`，防止非法 `.code` 写入与失败半更新撕裂。
+- **P1-2（官方双形态 `MissionMetaV3`，`src/project_v3.rs`）**：
+  - 解除对旧 `src/project.rs` `MissionMeta` 的依赖，新增 `MissionMetaV3`、`LocalizedText`（普通字符串 / 语言映射双形态）与 `SettingV3`（含 `extra` 未知字段透传），实测兼容官方 `docs/examples/Test/meta.json` 与 `MessengerExample/meta.json`。
+- **P1-3（防自嵌套导出与大小写重名拦截，`src/project_v3.rs`）**：
+  - `ProjectV3::export` 校验并拦截目标位于工程根目录自身或其子目录内的自嵌套拷贝；
+  - `collect_module_stems`、`add_module` 与按名读写/移除/切换均统一采用 ASCII 大小写不敏感匹配与归并。
+- **P1-4（未知参数校验与共享重载消歧，`src/graph/v3/{validation,mod}.rs`、`src/code_gen/lower.rs`）**：
+  - 在 `GraphValidator` 为命中 `ApiCatalog` 的 `ApiCall` / `MethodCall` 新增 `UNKNOWN_PARAM` 校验（覆盖 `node.params` 与非 `target` 数据端口）；
+  - 导出并共享 `select_best_method_overload`，当存在非空入参时禁止落入 0 参清空重载（如 `MessengerChat.SetButtons()`），并在 `lower_method_call_expr` 增加防御报错。
+- **P1-5（黄金快照运行期语义与非零画布坐标重建，`tests/fixtures/v3_golden/`、`tests/v3_golden_snapshots.rs`）**：
+  - 修正 Snapshot 1（`wait_listener` 恢复 `lastzone=zone` 透传、`generic_travellistener` 增加 `elseif lastzone.Inside()` 恢复分支、`cp2` 隐藏旧区域）、Snapshot 2（`step3b` 通过 `waitforconfirm` 局部监听器确认后再跳转 `step4` 并销毁 `gallery`；`chatoutput` 新增 `delay` 局部监听器）与 Snapshot 3（逐帧 `timer += _timediff` / 4 种 `StateQuery` 移入 `watch.local_listeners` `watch_tick`，新增 `complete` 阶段）；
+  - 为全部 4 组 `.v3.json` 夹具赋予非零画布坐标 `Vec2` 并在集成测试强制断言。
+- **验证**：`cargo test --offline` 全套件（269 lib + 14 integration = 283 passed）通过，`cargo clippy --offline --test v3_golden_snapshots` 0 warnings，v3 活跃模块无 `cargo clippy` 警告（仅旧封存 UI/v2 存在 15 条既有提示）。
+
 ### 文档（v3 文档体系清理与 M1.7–M3 规划重编排）
 
 - **归档 12 份已废弃的 v1/v2/egui 文档**：将 `ui_design_spec.md`、`test_checklist.md`、`test_flow_diagram.md`、`tutorial_make_code.md`、`node_types.md`、`node_details.md`、`syntax_coverage.md`、`if_condition_design.md`、`label_management_plan.md`、`label_ownership_rules.md`、`migration_guide.md`、`architecture_evaluation.md` 归档至 `docs/archive/*_20261201_v2archive.md` 并从 `docs/` 移除。

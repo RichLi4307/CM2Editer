@@ -877,7 +877,17 @@ impl<'a> BlockLowerer<'a> {
                 .into_iter()
                 .filter(|e| e.code_name == method)
                 .collect();
-            if let Some(best) = self.select_best_method_overload(node, &matches) {
+            if let Some(best) = crate::graph::v3::select_best_method_overload(node, self.graph, &matches) {
+                let has_extra_non_target_inputs = node.params.keys().any(|k| k != "target")
+                    || self.graph.edges.iter().any(|e| {
+                        e.kind == EdgeKind::Data && e.to.node == node.id && e.to.port != "target"
+                    });
+                if best.params.is_empty() && has_extra_non_target_inputs {
+                    return Err(FlowError::Validation(format!(
+                        "method `{method}` on `{obj}` matched 0-arg overload, but node `{}` received unknown parameters",
+                        node.id
+                    )));
+                }
                 let args = self.collect_entry_args(node, best)?;
                 return Ok(target_expr.method_call(method, args));
             }
@@ -900,61 +910,6 @@ impl<'a> BlockLowerer<'a> {
             }
         }
         "out_result".to_string()
-    }
-
-    fn select_best_method_overload<'b>(
-        &self,
-        node: &Node,
-        matches: &[&'b ApiEntry],
-    ) -> Option<&'b ApiEntry> {
-        if matches.is_empty() {
-            return None;
-        }
-        if matches.len() == 1 {
-            return Some(matches[0]);
-        }
-
-        let provided_keys: HashSet<&str> = node
-            .params
-            .keys()
-            .map(String::as_str)
-            .chain(
-                self.graph
-                    .edges
-                    .iter()
-                    .filter(|e| e.kind == EdgeKind::Data && e.to.node == node.id)
-                    .map(|e| e.to.port.as_str()),
-            )
-            .filter(|k| *k != "target")
-            .collect();
-
-        matches
-            .iter()
-            .copied()
-            .max_by_key(|entry| {
-                let entry_param_names: HashSet<&str> =
-                    entry.params.iter().map(|p| p.name.as_str()).collect();
-                let matched_count = provided_keys
-                    .iter()
-                    .filter(|k| entry_param_names.contains(**k))
-                    .count();
-                let all_provided_fit = provided_keys
-                    .iter()
-                    .all(|k| entry_param_names.contains(*k));
-                let missing_required = entry
-                    .params
-                    .iter()
-                    .filter(|p| p.required && !provided_keys.contains(p.name.as_str()))
-                    .count();
-                let zero_arg_bonus = usize::from(provided_keys.is_empty() && entry.params.is_empty());
-                (
-                    all_provided_fit,
-                    zero_arg_bonus,
-                    usize::MAX - missing_required,
-                    matched_count,
-                    usize::MAX - entry.params.len(),
-                )
-            })
     }
 
     fn collect_entry_args(&mut self, node: &Node, entry: &ApiEntry) -> Result<Vec<CallArg>> {

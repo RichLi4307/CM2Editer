@@ -14,8 +14,13 @@ generic_travellistener:
 	if zone.Inside() & !violated
 		zone.SetColor(0.2, 0.6, 1, 0.5)
 		thread.Goto(nextcheckpoint, nextparameters=nextparameters)
+	elseif lastzone.Inside()
+		if violated
+			violated = false
+			zone.SetVisible(true)
+			lastzone.SetVisible(false)
 
 wait_listener:
 	elapsed += _timediff
 	if elapsed >= duration
-		thread.Goto(nextcheckpoint)
+		thread.Goto(nextcheckpoint, lastzone=zone)

@@ -1,7 +1,7 @@
 # CM2Editer 项目 TODO
 
 > **架构阶段**: **v3 推倒重来架构**（不适配 v2.0 与旧 egui 原型）
-> **更新日期**: 2026-12-01
+> **更新日期**: 2026-12-05
 > **核心目标**: 先构建兼顾「Python 积木式表达 + 可扩充游戏模板接口」的 Rust v3 纯后端内核与高水准 `.code` 黄金标准（M1），再通过标杆调研拍板积木形态并重建 Tauri v2 + React Flow 桌面端（M2），最后沉淀预包装游戏逻辑模板库（M3）。
 > **已归档旧文档**: 12 份 v1/v2/egui 设计与节点文档（`ui_design_spec`、`node_types`、`architecture_evaluation` 等）已于 `2026-12-01` 归档至 `docs/archive/`。
 
@@ -9,10 +9,10 @@
 
 ## 当前基线（实测）
 
-- **最新代码提交**: `0230f58`（M1.6 首轮落地：JSON v3.0 序列化、`ProjectV3` 与 3 组黄金快照测试）
-- **自动化测试**: `cargo test` **278 passed / 0 failed**（`src/lib.rs` 264 + 集成测试 14，另 1 项既有 doctest ignored）
-- **静态检查**: `cargo clippy --lib` 与 `--test v3_golden_snapshots` 均 **0 warnings**
-- **红队审计现状**: M1.6 首轮审计报告见 [docs/audit/2026-12-01_m1_6_redteam_audit.md](audit/2026-12-01_m1_6_redteam_audit.md)（暴露 **1 P0 + 5 P1** 基础阻塞及 3 项中层积木表达短板）
+- **最新代码提交**: M1.6b 基础阻塞修复完成（关闭 `0230f58` 审计的全部 1 P0 + 5 P1）
+- **自动化测试**: `cargo test --offline` **283 passed / 0 failed**（`src/lib.rs` 269 + 集成测试 14，另 1 项既有 doctest ignored）
+- **静态检查**: `cargo clippy --offline --lib`（v3 活跃模块 0 warnings，仅旧封存 UI/v2 存在 15 条既有提示）与 `cargo clippy --offline --test v3_golden_snapshots`（0 warnings）
+- **红队审计现状**: M1.6 首轮审计报告 [docs/audit/2026-12-01_m1_6_redteam_audit.md](audit/2026-12-01_m1_6_redteam_audit.md) 的 **1 P0 + 5 P1** 已于 M1.6b 全量关闭，准备进入 M1.7 中层积木表达与宏接口底座施工
 
 ---
 
@@ -22,7 +22,7 @@
 
 - [x] **M1.1–M1.5（已完成并过两轮红队审计）**：`backup/v2-final-before-v3` 封存、`.code` AST 与权威发射器、单一声明式 `ApiCatalog`、v3 `MissionModule` 与 `GraphValidator`、`lower_module_to_ast` 编译器核心。
 - [x] **M1.6（首轮落地）**：JSON v3.0 序列化（`src/serializer/v3.rs`）、`ProjectV3` 工程管理（`src/project_v3.rs`）、4 组成对黄金夹具与 P2-1/P2-2/P2-3 收口。
-- [ ] **M1.6b（正在施工：优先修基础阻塞）**：关闭 M1.6 红队审计的全部 **1 P0 + 5 P1**（防覆写外部 `.code` 原文、原子更新校验、`MissionMetaV3`、防自嵌套导出与大小写判重、`UNKNOWN_PARAM` 校验、修复快照运行期语义错误），并复现确认。
+- [x] **M1.6b（已完成）**：关闭 M1.6 红队审计的全部 **1 P0 + 5 P1**（防覆写外部 `.code` 原文、原子更新校验、`MissionMetaV3`、防自嵌套导出与大小写判重、`UNKNOWN_PARAM` 校验、修复快照运行期语义错误与非零坐标），并复现确认。
 - [ ] **M1.7（下一个细化阶段：补齐积木表达与宏接口底座，重立黄金标准）**：
   1. [ ] 补齐 `init_body` `bind_local` 与 `PhaseBlock.local_functions`（告别构造手写 `Expr` 与局部回调污染全局）；
   2. [ ] 补齐 `ParamValue::Var` + 轻量结构化表达式槽 + 块级作用域变量表 + `ParamValue::Expr` 词法预检；
@@ -60,6 +60,7 @@
 
 | 日期 | 任务编号 | 说明 | 状态 |
 |------|----------|------|------|
+| 2026-12-05 | M1.6b | 关闭 [`docs/audit/2026-12-01_m1_6_redteam_audit.md`](audit/2026-12-01_m1_6_redteam_audit.md) 全部 **1 P0 + 5 P1** 基础阻塞：`src/project_v3.rs` 修复 `P0-1`（外部/脏 `.code` 不写空 `.code.json`、`open` 保留磁盘外部改写并置 `code_text_dirty`）、`P1-1`（`update_module_graph` 工程符号表全校验与编译事务化提交）、`P1-2`（新增官方双形态 `MissionMetaV3`/`LocalizedText`/`SettingV3` 并通过 `Test`/`MessengerExample` 实测）与 `P1-3`（自嵌套导出拦截与大小写不敏感模块归并/判重）；`src/graph/v3/{validation,mod}.rs` 与 `src/code_gen/lower.rs` 修复 `P1-4`（`UNKNOWN_PARAM` 校验、共享 `select_best_method_overload` 防 0 参静默清空反转）；重建 `tests/fixtures/v3_golden/` 3 组黄金快照并更新 `tests/v3_golden_snapshots.rs` 修复 `P1-5`（`waitforconfirm` 监听、`chatoutput/delay` 监听、`watch_tick` 每帧监测、`lastzone=zone` 透传与全量非零画布坐标）；`cargo test --offline`（269 lib + 14 integration = 283 passed）全部通过，v3 活跃代码 Clippy 0 warnings | 已完成 |
 | 2026-12-01 | 文档 | 按 v3 新目标重整文档体系：归档 12 份已废弃的 v1/v2/egui 文档至 `docs/archive/*_20261201_v2archive.md`；升级 `AGENTS.md`（v4.0-v3-architecture）与 `README.md`；重排 `docs/TODO.md`，细化 `docs/TODO_M1_graph_kernel.md`（新增 M1.6b 基础阻塞与 M1.7 中层积木表达/宏接口底座/重建黄金标准工程计划），并在 `docs/TODO_M2_api_and_compiler.md` 新增 M2.0 标杆调研与 4 项积木设计未决问题门禁；经红队复核无误后提交 | 已完成 |
 | 2026-12-01 | M1.6 | 实施 v3 架构 **M1 Step 5（M1.6）**：新增 `src/serializer/v3.rs`、`src/project_v3.rs`、4 组成对黄金夹具与 `tests/v3_golden_snapshots.rs`（5 组端到端集成测试），合并清零 P2-1/P2-2/P2-3；`cargo test`（264 lib + 14 integration）通过，`cargo clippy --lib` 0 warnings（后续红队审计 `0230f58` 发现 1 P0 + 5 P1 转入 M1.6b 处理） | 已完成 |
 | 2026-12-01 | 修复 | 关闭 M1.4 + M1.5 第二轮红队复审剩余 2 项 P1 缺陷（`lower.rs` P1-A、`validation.rs` P1-B）；`cargo test`（258 lib + 9 integration）全过、`cargo clippy --lib` 0 warnings | 已完成 |

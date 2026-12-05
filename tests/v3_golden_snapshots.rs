@@ -3,9 +3,9 @@
 use CM2Editer::api::catalog::ApiCatalog;
 use CM2Editer::code_gen::compile_module_with_symbols;
 use CM2Editer::error::{FlowError, Result};
-use CM2Editer::graph::v3::{GraphValidator, ProjectSymbolTable};
+use CM2Editer::graph::v3::{BlockGraph, GraphValidator, MissionModule, ProjectSymbolTable};
 use CM2Editer::project::EDITOR_DIR;
-use CM2Editer::project_v3::ProjectV3;
+use CM2Editer::project_v3::{LocalizedText, ProjectV3};
 use CM2Editer::serializer::{GRAPH_VERSION_V3, GraphDocumentV3, ViewportV3};
 use std::path::{Path, PathBuf};
 
@@ -57,6 +57,48 @@ fn assert_json_roundtrip_lossless(doc: &GraphDocumentV3) -> Result<()> {
     assert_eq!(decoded, *doc, "GraphDocumentV3 JSON roundtrip altered AST/graph");
     assert_eq!(decoded.version, GRAPH_VERSION_V3);
     Ok(())
+}
+
+/// 验证所有节点均带有非 `(0.0, 0.0)` 的画布坐标，保证布局坐标在序列化往返中真确保真
+fn assert_graph_nonzero_positions(scope: &str, graph: &BlockGraph) {
+    for node in &graph.nodes {
+        assert!(
+            node.position.x != 0.0 || node.position.y != 0.0,
+            "node `{}` in `{scope}` unexpectedly has (0, 0) position",
+            node.id
+        );
+    }
+}
+
+fn assert_all_nodes_have_nonzero_positions(module: &MissionModule) {
+    assert_graph_nonzero_positions(&format!("{}.init", module.name), &module.init);
+    for flow in &module.flows {
+        assert_graph_nonzero_positions(&format!("{}.{}.init", module.name, flow.name), &flow.init_body);
+        for lst in &flow.local_listeners {
+            assert_graph_nonzero_positions(
+                &format!("{}.{}.{}", module.name, flow.name, lst.name),
+                &lst.body,
+            );
+        }
+        for phase in &flow.phases {
+            assert_graph_nonzero_positions(
+                &format!("{}.{}.{}", module.name, flow.name, phase.name),
+                &phase.body,
+            );
+            for plst in &phase.local_listeners {
+                assert_graph_nonzero_positions(
+                    &format!("{}.{}.{}.{}", module.name, flow.name, phase.name, plst.name),
+                    &plst.body,
+                );
+            }
+        }
+    }
+    for func in &module.functions {
+        assert_graph_nonzero_positions(&format!("{}.fn.{}", module.name, func.name), &func.body);
+    }
+    for lst in &module.listeners {
+        assert_graph_nonzero_positions(&format!("{}.lst.{}", module.name, lst.name), &lst.body);
+    }
 }
 
 /// 核查生成 `.code` 文本的词法与结构不变量（Tab 缩进、无 `//` 注释、无 `.Destroy()`、无 `_result = null`、无悬空 Listener、无 `[...]`/`{...}` 集合字面量）
@@ -117,6 +159,7 @@ fn v3_json_document_roundtrip_and_version_rejection() -> Result<()> {
     doc.module.name = "main".to_string();
 
     assert_json_roundtrip_lossless(&doc)?;
+    assert_all_nodes_have_nonzero_positions(&doc.module);
 
     for bad_ver in ["1.0", "2.0", "0.9"] {
         let bad_json = serde_json::json!({
@@ -184,21 +227,80 @@ fn v3_project_multi_file_optional_meta_and_export() -> Result<()> {
     assert!(exported_project.join("common.code").exists());
     assert!(exported_project.join("main.code").exists());
 
-    // 2) 新建含 meta.json 的工程 + 额外未图化外部 .code 文件保护
+    // 2) 新建含 meta.json 的工程 + 额外未图化外部 .code 文件保护（open -> save -> open -> export 闭环）
     let mut created = ProjectV3::create(&guard.path, "full_project")?;
     let ext_path = created.root.join("external_handwritten.code");
-    std::fs::write(&ext_path, "ext_helper:\n\tLog(\"untouched\")\n")
+    let ext_raw = "ext_helper:\n\tLog(\"untouched\")\n";
+    std::fs::write(&ext_path, ext_raw)
         .map_err(|e| FlowError::Io(format!("write external.code: {e}")))?;
-    let reopened = ProjectV3::open(created.root.clone(), catalog)?;
+    let mut reopened = ProjectV3::open(created.root.clone(), catalog)?;
     assert!(reopened.meta.is_some());
     let ext_file = reopened
         .get_module("external_handwritten")
         .ok_or_else(|| FlowError::NodeNotFound("external_handwritten".to_string()))?;
     assert!(ext_file.code_text_dirty);
 
+    reopened.save(catalog)?;
+    assert!(
+        !created
+            .root
+            .join(EDITOR_DIR)
+            .join("external_handwritten.code.json")
+            .exists(),
+        "dirty external module must not emit an empty .code.json"
+    );
+
+    let reopened_again = ProjectV3::open(created.root.clone(), catalog)?;
+    let ext_file_2 = reopened_again
+        .get_module("external_handwritten")
+        .ok_or_else(|| FlowError::NodeNotFound("external_handwritten".to_string()))?;
+    assert!(ext_file_2.code_text_dirty);
+    assert_eq!(ext_file_2.code_text, ext_raw);
+
+    let export_ext_dir = guard.path.join("exported_with_ext");
+    reopened_again.export(&export_ext_dir, catalog)?;
+    assert_eq!(
+        std::fs::read_to_string(export_ext_dir.join("full_project").join("external_handwritten.code"))
+            .ok()
+            .as_deref(),
+        Some(ext_raw)
+    );
+
     created.save(catalog)?;
     assert!(created.root.join("meta.json").exists());
     assert!(created.root.join("main.code").exists());
+
+    // 3) 兼容官方双形态 meta.json（普通字符串 title/description + 多语言设置项 + 未知扩展字段）
+    let dual_meta_root = guard.path.join("dual_meta_mod");
+    std::fs::create_dir_all(&dual_meta_root)
+        .map_err(|e| FlowError::Io(format!("mkdir {}: {e}", dual_meta_root.display())))?;
+    std::fs::write(dual_meta_root.join("main.code"), "main:\n\tLog(\"ok\")\n")
+        .map_err(|e| FlowError::Io(format!("write main.code: {e}")))?;
+    std::fs::write(
+        dual_meta_root.join("meta.json"),
+        r#"{
+  "title": "Dual Form Mod",
+  "description": "Plain text description",
+  "custom_tag": "v3",
+  "settings": [
+    { "type": "Boolean", "name": "hard", "title": { "En": "Hard", "Sc": "困难" }, "default": false }
+  ]
+}"#,
+    )
+    .map_err(|e| FlowError::Io(format!("write meta.json: {e}")))?;
+    let mut dual_proj = ProjectV3::open(dual_meta_root, catalog)?;
+    let Some(meta) = dual_proj.meta.as_ref() else {
+        panic!("expected dual-form MissionMetaV3 to load");
+    };
+    assert_eq!(
+        meta.title,
+        Some(LocalizedText::Plain("Dual Form Mod".to_string()))
+    );
+    assert_eq!(
+        meta.extra.get("custom_tag"),
+        Some(&serde_json::json!("v3"))
+    );
+    dual_proj.save(catalog)?;
     Ok(())
 }
 
@@ -210,6 +312,8 @@ fn golden_snapshot_1_test_mission_dual_file() -> Result<()> {
 
     assert_json_roundtrip_lossless(&doc_common)?;
     assert_json_roundtrip_lossless(&doc_main)?;
+    assert_all_nodes_have_nonzero_positions(&doc_common.module);
+    assert_all_nodes_have_nonzero_positions(&doc_main.module);
 
     let report = GraphValidator::validate_project(&[&doc_main.module, &doc_common.module], catalog);
     assert!(
@@ -244,6 +348,7 @@ fn golden_snapshot_2_messenger_chat_buttons_gallery() -> Result<()> {
     let catalog = ApiCatalog::global();
     let (doc, _) = load_v3_json_doc("snapshot2_messenger", "main")?;
     assert_json_roundtrip_lossless(&doc)?;
+    assert_all_nodes_have_nonzero_positions(&doc.module);
 
     let (symbols, issues) = ProjectSymbolTable::from_modules(&[&doc.module]);
     assert!(issues.is_empty(), "symbol table issues: {:?}", issues);
@@ -268,6 +373,7 @@ fn golden_snapshot_3_multi_hud_state_queries_and_rawcode() -> Result<()> {
     let catalog = ApiCatalog::global();
     let (doc, _) = load_v3_json_doc("snapshot3_hud_state", "main")?;
     assert_json_roundtrip_lossless(&doc)?;
+    assert_all_nodes_have_nonzero_positions(&doc.module);
 
     let (symbols, issues) = ProjectSymbolTable::from_modules(&[&doc.module]);
     assert!(issues.is_empty(), "symbol table issues: {:?}", issues);

@@ -29,6 +29,7 @@ testmission:
 		subtitles.Add(text="Click", delay=0.5, fadein=0, fadeout=0.1, duration=0.75)
 		listener = CreateListener("wait_listener", duration=0.5, thread=thread, nextcheckpoint="cp2", zone=lastzone, elapsed=0)
 	cp2:
+		lastzone.SetVisible(false)
 		DropItem(itemtype="Coat", stage="Residence", x=(-26.6), y=(-0.1), z=(-120))
 		LockHandcuffs(handcuffstype="KeyHandcuff")
 		PlaySoundEffect("Unlock")
@@ -40,7 +41,7 @@ testmission:
 		area = CreateArea(type="sphere", stage=position.stage, x=position.x, y=position.y, z=position.z, r=1.2)
 		zone = CreateZone(area)
 		zone.SetVisible(true)
-		listener = CreateListenerLocal("generic_travellistener", nextcheckpoint="cp3", nextparameters=position, violated=false)
+		listener = CreateListenerLocal("generic_travellistener", nextcheckpoint="cp3", nextparameters=position, violated=false, lastzone=lastzone)
 	cp3:
 		missionpanel.SetGaugeVisible(false)
 		missionpanel.SetVisible(false)

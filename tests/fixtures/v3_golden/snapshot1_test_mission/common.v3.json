@@ -28,8 +28,8 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 120.0
               },
               "params": {
                 "cond": {
@@ -48,8 +48,8 @@
                 "op": "AddAssign"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 120.0
               },
               "params": {
                 "value": {
@@ -68,8 +68,8 @@
                 "method": "SetColor"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 120.0
               },
               "params": {
                 "alpha": {
@@ -116,8 +116,8 @@
                 "method": "SetGaugeProgress"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 920.0,
+                "y": 120.0
               },
               "params": {
                 "progress": {
@@ -139,8 +139,8 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 1180.0,
+                "y": 120.0
               },
               "params": {
                 "cond": {
@@ -159,8 +159,8 @@
                 "target_label": null
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 270.0
               },
               "params": {
                 "label": {
@@ -191,8 +191,8 @@
                 "op": "Assign"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 270.0
               },
               "params": {
                 "value": {
@@ -214,8 +214,8 @@
                 "method": "SetColor"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 270.0
               },
               "params": {
                 "alpha": {
@@ -262,8 +262,8 @@
                 "method": "SetGaugeProgress"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 920.0,
+                "y": 270.0
               },
               "params": {
                 "progress": {
@@ -395,7 +395,8 @@
         "name": "generic_travellistener",
         "params": [
           "nextcheckpoint",
-          "nextparameters"
+          "nextparameters",
+          "lastzone"
         ],
         "body": {
           "nodes": [
@@ -403,16 +404,20 @@
               "id": "tl_if",
               "kind": {
                 "kind": "If",
-                "elseif_count": 0
+                "elseif_count": 1
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 360.0
               },
               "params": {
                 "cond": {
                   "kind": "Expr",
                   "value": "zone.Inside() & !violated"
+                },
+                "elseif_cond_0": {
+                  "kind": "Expr",
+                  "value": "lastzone.Inside()"
                 }
               },
               "label": null,
@@ -426,8 +431,8 @@
                 "method": "SetColor"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 360.0
               },
               "params": {
                 "alpha": {
@@ -474,8 +479,8 @@
                 "target_label": null
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 360.0
               },
               "params": {
                 "label": {
@@ -493,6 +498,102 @@
                       }
                     ]
                   ]
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_if_v",
+              "kind": {
+                "kind": "If",
+                "elseif_count": 0
+              },
+              "position": {
+                "x": 920.0,
+                "y": 360.0
+              },
+              "params": {
+                "cond": {
+                  "kind": "Expr",
+                  "value": "violated"
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_rst_v",
+              "kind": {
+                "kind": "SetVar",
+                "target": "violated",
+                "op": "Assign"
+              },
+              "position": {
+                "x": 1180.0,
+                "y": 360.0
+              },
+              "params": {
+                "value": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": false
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_z_on",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "SetVisible"
+              },
+              "position": {
+                "x": 140.0,
+                "y": 510.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Expr",
+                  "value": "zone"
+                },
+                "visible": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": true
+                  }
+                }
+              },
+              "label": null,
+              "result_var": null
+            },
+            {
+              "id": "tl_lz_off",
+              "kind": {
+                "kind": "MethodCall",
+                "object_type": "Zone",
+                "method": "SetVisible"
+              },
+              "position": {
+                "x": 400.0,
+                "y": 510.0
+              },
+              "params": {
+                "target": {
+                  "kind": "Expr",
+                  "value": "lastzone"
+                },
+                "visible": {
+                  "kind": "Literal",
+                  "value": {
+                    "kind": "Bool",
+                    "value": false
+                  }
                 }
               },
               "label": null,
@@ -525,6 +626,58 @@
                 "port": "in_flow"
               },
               "waypoints": []
+            },
+            {
+              "id": "tl_e3",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_if",
+                "port": "elseif_0"
+              },
+              "to": {
+                "node": "tl_if_v",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "tl_e4",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_if_v",
+                "port": "out_true"
+              },
+              "to": {
+                "node": "tl_rst_v",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "tl_rec_0",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_rst_v",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "tl_z_on",
+                "port": "in_flow"
+              },
+              "waypoints": []
+            },
+            {
+              "id": "tl_rec_1",
+              "kind": "Flow",
+              "from": {
+                "node": "tl_z_on",
+                "port": "out_flow"
+              },
+              "to": {
+                "node": "tl_lz_off",
+                "port": "in_flow"
+              },
+              "waypoints": []
             }
           ]
         }
@@ -548,8 +701,8 @@
                 "op": "AddAssign"
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 140.0,
+                "y": 600.0
               },
               "params": {
                 "value": {
@@ -567,8 +720,8 @@
                 "elseif_count": 0
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 400.0,
+                "y": 600.0
               },
               "params": {
                 "cond": {
@@ -587,13 +740,25 @@
                 "target_label": null
               },
               "position": {
-                "x": 0.0,
-                "y": 0.0
+                "x": 660.0,
+                "y": 600.0
               },
               "params": {
                 "label": {
                   "kind": "Expr",
                   "value": "nextcheckpoint"
+                },
+                "params": {
+                  "kind": "Map",
+                  "value": [
+                    [
+                      "lastzone",
+                      {
+                        "kind": "Expr",
+                        "value": "zone"
+                      }
+                    ]
+                  ]
                 }
               },
               "label": null,

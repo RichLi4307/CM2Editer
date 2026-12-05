@@ -1,7 +1,7 @@
 # M1 阶段工程计划（v3 推倒重来）：图内核 + 声明式 API + `.code` AST 编译器 + 积木/宏中层底座
 
 > **阶段定位**：M1 / 三阶段推倒重来第一阶段  
-> **当前进度**：M1.1–M1.5 ✅ 已完成并过两轮红队审计；M1.6 ✅ 首轮落地（`0230f58`）；**当前先修 M1.6b（1 P0 + 5 P1 基础阻塞），随后细化施工 M1.7（中层积木表达 + 宏降级接口底座 + 高质量黄金标准重建）**。  
+> **当前进度**：M1.1–M1.6b ✅ 已全部完成（`0230f58` 的 1 P0 + 5 P1 红队阻塞已全量关闭）；**当前待推进 M1.7（中层积木表达 + 宏降级接口底座 + 高质量黄金标准重建）**。  
 > **架构宣言**：**不适配基于过时理解设计的 v2.0 结构**，JSON 直接启用 **`version: "3.0"`**；同时确保后端不只是“简陋汇编器”，而具备支撑「积木式交互 + 预包装游戏模板」的中层扩展基础。
 
 ---
@@ -66,28 +66,28 @@
 
 ## 3. 下一阶段详细工程计划：M1.6b（修阻塞）→ M1.7（补中层积木与宏底座，重立黄金标准）
 
-### M1.6b 基础阻塞修复（优先复现确认，不掺杂 M1.7 架构扩展）
+### M1.6b 基础阻塞修复 ✅（已完成，1 P0 + 5 P1 全量关闭）
 
-> 来源：`docs/audit/2026-12-01_m1_6_redteam_audit.md`。目标：先让工程文件读写、校验、导出与现有夹具无基础逻辑损坏，每项必须先补可复现测试再修复。
+> 来源：`docs/audit/2026-12-01_m1_6_redteam_audit.md`。目标：先让工程文件读写、校验、导出与现有夹具无基础逻辑损坏，每项均已补充可复现单测/集成测试验证通过。
 
-1. [ ] **`P0-1` 保护未图化/外部 `.code` 原文不丢失（`src/project_v3.rs`）**：
-   - 当 `module.code_text_dirty == true` 时，`save()` 不得为其新建空白 `.cm2editor/<name>.code.json`（或显式持久化脏标记并拒绝用空图覆盖）；
-   - `ProjectV3::open` 若发现磁盘 `.code` 与图编译结果不一致，保留磁盘 `.code` 原文并设 `code_text_dirty = true`；
-   - 补齐 `open(external) -> save -> open -> save/export` 跨重启无损集成测试。
-2. [ ] **`P1-1` `ProjectV3::update_module_graph` 事务化更新（`src/project_v3.rs`）**：
-   - 先在临时副本/候选符号表上校验与编译，全部通过后再原子替换 `document.module`、`viewport`、`generated_code`、`code_text`、`code_text_dirty`；失败时不篡改内存状态、不写非法 `.code`。
-3. [ ] **`P1-2` 官方双形态 `MissionMetaV3`（`src/project_v3.rs`）**：
-   - 替换对旧 `src/project.rs` `MissionMeta` 的依赖，新增 `MissionMetaV3`：用 `#[serde(untagged)] LocalizedText { Plain(String) | ByLang(BTreeMap<String, String>) }` 兼容 `title`、`description`、`Setting.title` 与 `Enum.options`，加 `#[serde(flatten)] extra` 透传未知扩展字段。
-4. [ ] **`P1-3` 防自嵌套导出与 Windows 大小写重名拦截（`src/project_v3.rs`）**：
+1. [x] **`P0-1` 保护未图化/外部 `.code` 原文不丢失（`src/project_v3.rs`）**：
+   - 当 `module.code_text_dirty == true` 时，`save()` 不再新建或覆写空白 `.cm2editor/<name>.code.json`；
+   - `ProjectV3::open` 若发现磁盘 `.code` 与图编译结果（规范换行后）不一致，保留磁盘 `.code` 原文并自动置 `code_text_dirty = true`；
+   - 补齐 `open(external) -> save -> open -> save/export` 跨重启无损测试（含单元测试与 `v3_golden_snapshots.rs` 集成测试）。
+2. [x] **`P1-1` `ProjectV3::update_module_graph` 事务化更新（`src/project_v3.rs`）**：
+   - 改为先在候选工程符号表上执行 `GraphValidator::validate_module_with_symbols`（含 `ProjectSymbolTable` 冲突）与 `compile_module_with_symbols`，全部成功后才原子提交 `document.module`、`viewport`、`generated_code`、`code_text` 与 `code_text_dirty`，失败时不篡改内存状态、不写非法 `.code`。
+3. [x] **`P1-2` 官方双形态 `MissionMetaV3`（`src/project_v3.rs`）**：
+   - 解除对旧 `src/project.rs` `MissionMeta` 的依赖，新增 `MissionMetaV3`、`LocalizedText`（`#[serde(untagged)] Plain | ByLang`）与 `SettingV3`，兼容 `title`/`description`/`Setting.title`/`Enum.options` 双形态及 `extra` 未知扩展字段透传（实测通过 `docs/examples/Test/meta.json` 与 `MessengerExample/meta.json`）。
+4. [x] **`P1-3` 防自嵌套导出与 Windows 大小写重名拦截（`src/project_v3.rs`）**：
    - `export()` 先规范化路径并拒绝目标目录位于 `self.root` 内部或等于 `self.root`；
-   - `add_module` 与 `collect_module_stems` 使用 ASCII 大小写不敏感判重。
-5. [ ] **`P1-4` 未知参数检查与重载消歧防反转（`src/graph/v3/validation.rs`、`src/code_gen/lower.rs`）**：
+   - `collect_module_stems`、`add_module` 与模块查询/更新统一使用 ASCII 大小写不敏感匹配。
+5. [x] **`P1-4` 未知参数检查与重载消歧防反转（`src/graph/v3/{validation,mod}.rs`、`src/code_gen/lower.rs`）**：
    - 为命中 `ApiCatalog` 的 `ApiCall` / `MethodCall` 校验所有未知参数与非 `target` 多余数据端口，报 `UNKNOWN_PARAM`；
-   - 抽取共享 `select_best_method_overload`，当 `provided_keys` 非空时禁止落入 0 参清空重载（如 `SetButtons()`）。
-6. [ ] **`P1-5` 修复首轮黄金快照运行期逻辑硬伤（`tests/fixtures/v3_golden/`）**：
-   - 修正 Snapshot 3 将逐帧 `timer += _timediff` 移入局部监听器（而非仅执行一次的 `PhaseBlock`）；
-   - 修正 Snapshot 2 `gallery.Show()` 后使用局部监听器等待确认再 `Goto`（不在同帧 `gallery = null` + `Goto`）；
-   - 补齐 Snapshot 1 `wait_listener` 的 `lastzone=zone` 交接与非零画布坐标。
+   - 导出并共享 `select_best_method_overload`，当 `provided_keys` 非空时禁止落入 0 参清空重载（如 `SetButtons()`），并在 `lower_method_call_expr` 加防御拦截。
+6. [x] **`P1-5` 修复首轮黄金快照运行期逻辑硬伤（`tests/fixtures/v3_golden/`、`tests/v3_golden_snapshots.rs`）**：
+   - 修正 Snapshot 3 将逐帧 `timer += _timediff` 与 `SetGaugeProgress` 移入 `watch.local_listeners`（`watch_tick`），并新增 `complete` 收尾阶段；
+   - 修正 Snapshot 2 `step3b` 的 `gallery.Show()` 后挂接 `waitforconfirm` 局部监听器等待确认后再 `Goto("step4")` 并置空，并补齐 `chatoutput` 内 `delay` 局部监听器；
+   - 补齐 Snapshot 1 `wait_listener` 的 `lastzone=zone` 透传、`generic_travellistener` 的 `elseif lastzone.Inside()` 恢复、`cp2` 隐藏旧区域，以及全量 4 组夹具节点的非零画布坐标与端到端非零坐标断言。
 
 ---
 

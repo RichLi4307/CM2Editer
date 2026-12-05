@@ -21,9 +21,15 @@ main:
 	step3b:
 		gallery = CreateGallery("gallery_callback")
 		gallery.Show(multiselect=true)
-		snapshotobject = CreateSnapshot(position=Vector3Sub(_state.CameraTarget.Crotch, Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3))), direction=Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3)), width=864, height=(-1), fov=60)
-		thread.Goto("step4", sso=snapshotobject)
-		gallery = null
+		wait_confirm = CreateListener("waitforconfirm")
+		waitforconfirm:
+			if gallery.Confirmed()
+				selection = gallery.GetSelection()
+				if selection.Count() > 0
+					chat.Add(selection["0"], "Right", silent=true)
+					snapshotobject = CreateSnapshot(position=Vector3Sub(_state.CameraTarget.Crotch, Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3))), direction=Vector3Rotate(Quaternion(0, 0.3826834, 0, 0.9238795), Vector(0, 0.3, 0.3)), width=864, height=(-1), fov=60)
+					thread.Goto("step4", sso=snapshotobject)
+					gallery = null
 	step4:
 		file = sso.Save(hidden=true)
 		chat.Add(file, "Left", user="Developer", silent=true)
@@ -33,11 +39,15 @@ main:
 		chat.SetButtons()
 		chat.Add("Skipped gallery step.", "Left", user="Developer", silent=true)
 	chatoutput:
-		chat.Add(data[index].text, data[index].align, user=data[index].user, silent=true)
-		if data[index + 1] != null
-			thread.Goto("chatoutput", data=data, index=index + 1, nextstep=nextstep)
-		else
-			thread.Goto(nextstep)
+		listener = CreateListener("delay", duration=data[index].delay, elapsed=0)
+		delay:
+			elapsed += _timediff
+			if elapsed > duration
+				chat.Add(data[index].text, data[index].align, user=data[index].user, silent=true)
+				if data[index + 1] != null
+					thread.Goto("chatoutput", data=data, index=index + 1, nextstep=nextstep)
+				else
+					thread.Goto(nextstep)
 
 gallery_callback:
 	if data != null
